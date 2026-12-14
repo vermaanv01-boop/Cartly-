@@ -1,140 +1,160 @@
-const User = require('../models/userModel');
+﻿const User = require('../models/userModel');
 const bcrypt = require('bcrypt');
-const jwt = require('jsonwebtoken');
+const { signToken, sanitizeUser, pick } = require('../utils/auth');
 
-const registerUser = async (req, res) => {
+const REGISTER_FIELDS = ['full_name', 'email', 'mobile_no', 'password', 'aadhar_number', 'address'];
+const SELF_UPDATE_FIELDS = ['full_name', 'email', 'mobile_no', 'password', 'address', 'aadhar_number'];
+const ADMIN_UPDATE_FIELDS = [...SELF_UPDATE_FIELDS, 'role', 'isActive', 'aadhar_kyc_status'];
+
+const registerUser = async (req, res, next) => {
     try {
-        const { full_name, email, mobile_no, password } = req.body;
+        const data = pick(req.body, REGISTER_FIELDS);
+        const { email, mobile_no, password, full_name } = data;
         if (!full_name || !email || !mobile_no || !password) {
-            return res.status(400).json({ message: 'All required fields must be provided' });
+            return res.status(400).json({ success: false, message: 'All required fields must be provided' });
         }
 
-        const existingUser = await User.findOne({
-            $or: [{ email }, { mobile_no }]
-        });
+        const existingUser = await User.findOne({ $or: [{ email }, { mobile_no }] });
         if (existingUser) {
-            return res.status(409).json({ message: 'User already exists' });
+            return res.status(409).json({ success: false, message: 'User already exists' });
         }
 
         const hash = await bcrypt.hash(password, 10);
-        const createdUser = await User.create({
-            ...req.body,
-            email,
-            mobile_no,
-            password: hash
-        });
-
-        const userData = createdUser.toObject();
-        delete userData.password;
+        const createdUser = await User.create({ ...data, password: hash });
 
         return res.status(201).json({
+            success: true,
             message: 'User registered successfully',
-            user: userData
+            user: sanitizeUser(createdUser)
         });
     } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: 'Internal Server Error' });
+        next(error);
     }
 };
 
-const loginUser = async (req, res) => {
+const loginUser = async (req, res, next) => {
     try {
         const { email, password } = req.body;
-        if (!email || !password) {
-            return res.status(400).json({ message: 'Email and password are required' });
-        }
-
         const existingUser = await User.findOne({ email });
         if (!existingUser) {
-            return res.status(401).json({ message: 'Invalid credentials' });
+            return res.status(401).json({ success: false, message: 'Invalid credentials' });
+        }
+
+        if (existingUser.isActive === 'Banned') {
+            return res.status(403).json({ success: false, message: 'Account is banned' });
         }
 
         const isMatch = await bcrypt.compare(password, existingUser.password);
         if (!isMatch) {
-            return res.status(401).json({ message: 'Invalid credentials' });
+            return res.status(401).json({ success: false, message: 'Invalid credentials' });
         }
 
-        if (!process.env.JWT_SECRET) {
-            return res.status(500).json({ message: 'JWT_SECRET is not configured' });
-        }
-
-        const token = jwt.sign(
-            { id: existingUser._id },
-            process.env.JWT_SECRET,
-            { expiresIn: '1d' }
-        );
-
-        const userData = existingUser.toObject();
-        delete userData.password;
-
+        const token = signToken(existingUser);
         return res.status(200).json({
+            success: true,
             message: 'Login successful',
             token,
-            user: userData
+            user: sanitizeUser(existingUser)
         });
     } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: 'Internal Server Error' });
+        next(error);
     }
 };
 
-const getAllUsers = async (req, res) => {
+const logoutUser = async (req, res, next) => {
     try {
-        const users = await User.find().select('-password');
-        return res.status(200).json({ users });
+        await User.findByIdAndUpdate(req.user._id, { $inc: { tokenVersion: 1 } });
+        return res.status(200).json({ success: true, message: 'Logged out successfully' });
     } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: 'Internal Server Error' });
+        next(error);
     }
 };
 
-const getUserById = async (req, res) => {
+const getMe = async (req, res) => {
+    return res.status(200).json({ success: true, user: sanitizeUser(req.user) });
+};
+
+const getAllUsers = async (req, res, next) => {
     try {
-        const userData = await User.findById(req.params.id).select('-password');
-        if (!userData) {
-            return res.status(404).json({ message: 'User not found' });
+        const users = await User.find().select('-password -__v');
+        return res.status(200).json({ success: true, users });
+    } catch (error) {
+        next(error);
+    }
+};
+
+const getUserById = async (req, res, next) => {
+    try {
+        const { id } = req.params;
+        const isSelf = req.user._id.toString() === id;
+        const isAdmin = req.user.role === 'admin';
+        if (!isSelf && !isAdmin) {
+            return res.status(403).json({ success: false, message: 'Access denied' });
         }
-        return res.status(200).json({ user: userData });
+
+        const userData = await User.findById(id).select('-password -__v');
+        if (!userData) {
+            return res.status(404).json({ success: false, message: 'User not found' });
+        }
+        return res.status(200).json({ success: true, user: userData });
     } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: 'Internal Server Error' });
+        next(error);
     }
 };
 
-const updateUser = async (req, res) => {
+const updateUser = async (req, res, next) => {
     try {
-        const updates = { ...req.body };
+        const { id } = req.params;
+        const isSelf = req.user._id.toString() === id;
+        const isAdmin = req.user.role === 'admin';
+        if (!isSelf && !isAdmin) {
+            return res.status(403).json({ success: false, message: 'Access denied' });
+        }
+
+        const allowed = isAdmin ? ADMIN_UPDATE_FIELDS : SELF_UPDATE_FIELDS;
+        const updates = pick(req.body, allowed);
+
         if (updates.password) {
             updates.password = await bcrypt.hash(updates.password, 10);
+            updates.tokenVersion = ((await User.findById(id).select('tokenVersion'))?.tokenVersion || 0) + 1;
         }
 
-        const updatedUser = await User.findByIdAndUpdate(req.params.id, updates, {
+        if (Object.keys(updates).length === 0) {
+            return res.status(400).json({ success: false, message: 'No valid fields to update' });
+        }
+
+        const updatedUser = await User.findByIdAndUpdate(id, updates, {
             new: true,
             runValidators: true
-        }).select('-password');
+        }).select('-password -__v');
 
         if (!updatedUser) {
-            return res.status(404).json({ message: 'User not found' });
+            return res.status(404).json({ success: false, message: 'User not found' });
         }
 
-        return res.status(200).json({ message: 'User updated successfully', user: updatedUser });
+        return res.status(200).json({ success: true, message: 'User updated successfully', user: updatedUser });
     } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: 'Internal Server Error' });
+        next(error);
     }
 };
 
-const deleteUser = async (req, res) => {
+const deleteUser = async (req, res, next) => {
     try {
-        const deletedUser = await User.findByIdAndDelete(req.params.id);
-        if (!deletedUser) {
-            return res.status(404).json({ message: 'User not found' });
+        const { id } = req.params;
+        const isSelf = req.user._id.toString() === id;
+        const isAdmin = req.user.role === 'admin';
+        if (!isSelf && !isAdmin) {
+            return res.status(403).json({ success: false, message: 'Access denied' });
         }
-        return res.status(200).json({ message: 'User deleted successfully' });
+
+        const deletedUser = await User.findByIdAndDelete(id);
+        if (!deletedUser) {
+            return res.status(404).json({ success: false, message: 'User not found' });
+        }
+        return res.status(200).json({ success: true, message: 'User deleted successfully' });
     } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: 'Internal Server Error' });
+        next(error);
     }
 };
 
-module.exports = { registerUser, loginUser, getAllUsers, getUserById, updateUser, deleteUser };
+module.exports = { registerUser, loginUser, logoutUser, getMe, getAllUsers, getUserById, updateUser, deleteUser };
