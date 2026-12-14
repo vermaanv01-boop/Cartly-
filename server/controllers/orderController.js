@@ -1,107 +1,104 @@
-const Order = require('../models/orderModel');
+﻿const Order = require('../models/orderModel');
 const Cart = require('../models/cartModel');
+const Product = require('../models/product');
 
-const createOrder = async (req, res) => {
+const isOwnerOrAdmin = (req, order) => req.user.role === 'admin' || order.user.toString() === req.user._id.toString();
+
+const createOrder = async (req, res, next) => {
     try {
-        const { user, items, totalAmount } = req.body;
+        const userId = req.user._id;
+        let orderItems = [];
+        let orderTotal = 0;
 
-        let orderItems = items;
-        let orderTotal = totalAmount;
-
-        if ((!orderItems || orderItems.length === 0) && user) {
-            const cart = await Cart.findOne({ user });
-            if (!cart || cart.items.length === 0) {
-                return res.status(400).json({ message: 'Cart is empty' });
+        if (Array.isArray(req.body.items) && req.body.items.length > 0) {
+            for (const item of req.body.items) {
+                const product = await Product.findOne({ product_code: item.product_code });
+                if (!product) {
+                    return res.status(404).json({ success: false, message: `Product not found: ${item.product_code}` });
+                }
+                const quantity = Number(item.quantity);
+                orderItems.push({ product: product._id, quantity, price: product.price });
+                orderTotal += product.price * quantity;
             }
-            orderItems = cart.items.map((item) => ({
-                product: item.product,
-                quantity: item.quantity,
-                price: item.price
-            }));
+        } else {
+            const cart = await Cart.findOne({ user: userId });
+            if (!cart || cart.items.length === 0) {
+                return res.status(400).json({ success: false, message: 'Cart is empty' });
+            }
+            orderItems = cart.items.map((item) => ({ product: item.product, quantity: item.quantity, price: item.price }));
             orderTotal = cart.totalAmount;
         }
 
-        if (!user || !orderItems || orderItems.length === 0 || orderTotal == null) {
-            return res.status(400).json({ message: 'All fields are required' });
-        }
+        const order = await Order.create({ user: userId, items: orderItems, totalAmount: orderTotal });
+        await Cart.findOneAndUpdate({ user: userId }, { $set: { items: [], totalAmount: 0 } });
 
-        const order = await Order.create({
-            user,
-            items: orderItems,
-            totalAmount: orderTotal
-        });
-
-        if (user) {
-            await Cart.findOneAndUpdate(
-                { user },
-                { $set: { items: [], totalAmount: 0 } }
-            );
-        }
-
-        return res.status(201).json({ message: 'Order created successfully', order });
+        return res.status(201).json({ success: true, message: 'Order created successfully', order });
     } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: 'Internal Server Error' });
+        next(error);
     }
 };
 
-const getAllOrders = async (req, res) => {
+const getAllOrders = async (req, res, next) => {
     try {
-        const orders = await Order.find()
+        const filter = req.user.role === 'admin' ? {} : { user: req.user._id };
+        const orders = await Order.find(filter)
             .populate('user', 'full_name email')
             .populate('items.product', 'product_code name price');
-        return res.status(200).json({ orders });
+        return res.status(200).json({ success: true, orders });
     } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: 'Internal Server Error' });
+        next(error);
     }
 };
 
-const getOrderById = async (req, res) => {
+const getOrderById = async (req, res, next) => {
     try {
         const order = await Order.findById(req.params.id)
             .populate('user', 'full_name email')
             .populate('items.product', 'product_code name price');
         if (!order) {
-            return res.status(404).json({ message: 'Order not found' });
+            return res.status(404).json({ success: false, message: 'Order not found' });
         }
-        return res.status(200).json({ order });
+        if (!isOwnerOrAdmin(req, order)) {
+            return res.status(403).json({ success: false, message: 'Access denied' });
+        }
+        return res.status(200).json({ success: true, order });
     } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: 'Internal Server Error' });
+        next(error);
     }
 };
 
-const updateOrder = async (req, res) => {
+const updateOrder = async (req, res, next) => {
     try {
-        const { status } = req.body;
         const order = await Order.findById(req.params.id);
         if (!order) {
-            return res.status(404).json({ message: 'Order not found' });
+            return res.status(404).json({ success: false, message: 'Order not found' });
         }
-
-        if (status) {
-            order.status = status;
+        if (!isOwnerOrAdmin(req, order)) {
+            return res.status(403).json({ success: false, message: 'Access denied' });
         }
-
+        if (req.body.status) {
+            order.status = req.body.status;
+        }
         await order.save();
-        return res.status(200).json({ message: 'Order updated successfully', order });
+        return res.status(200).json({ success: true, message: 'Order updated successfully', order });
     } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: 'Internal Server Error' });
+        next(error);
     }
 };
 
-const deleteOrder = async (req, res) => {
+const deleteOrder = async (req, res, next) => {
     try {
-        const order = await Order.findByIdAndDelete(req.params.id);
+        const order = await Order.findById(req.params.id);
         if (!order) {
-            return res.status(404).json({ message: 'Order not found' });
+            return res.status(404).json({ success: false, message: 'Order not found' });
         }
-        return res.status(200).json({ message: 'Order deleted successfully' });
+        if (!isOwnerOrAdmin(req, order)) {
+            return res.status(403).json({ success: false, message: 'Access denied' });
+        }
+        await order.deleteOne();
+        return res.status(200).json({ success: true, message: 'Order deleted successfully' });
     } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: 'Internal Server Error' });
+        next(error);
     }
 };
 
