@@ -38,9 +38,8 @@ const sanitizeObject = (value) => {
 const mongoSanitize = (req, res, next) => {
     if (req.body) sanitizeObject(req.body);
     if (req.params) sanitizeObject(req.params);
-    // req.query may be getter-only in some Express 5 setups; sanitize in place when possible
     if (req.query && typeof req.query === 'object') {
-        try { sanitizeObject(req.query); } catch (_) { /* ignore */ }
+        try { sanitizeObject(req.query); } catch (_) { }
     }
     next();
 };
@@ -94,7 +93,7 @@ const startServer = async () => {
     try {
         await connectDb();
         app.listen(PORT, () => {
-            console.log(Server started at );
+            console.log(`Server started at ${PORT}`);
         });
     } catch (error) {
         console.error('Server failed to start:', error.message);
