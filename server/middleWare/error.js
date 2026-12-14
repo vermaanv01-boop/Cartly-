@@ -18,13 +18,13 @@ const errorHandler = (err, req, res, next) => {
     if (err.code === 11000) {
         statusCode = 409;
         const field = Object.keys(err.keyValue || {})[0];
-        message = field ? ${field} already exists : 'Duplicate record';
+        message = field ? `${field} already exists` : 'Duplicate record';
         details = err.keyValue;
     }
 
     if (err.name === 'CastError') {
         statusCode = 400;
-        message = Invalid ;
+        message = `Invalid ${err.path || 'value'}`;
     }
 
     if (err.name === 'JsonWebTokenError') {
@@ -38,16 +38,13 @@ const errorHandler = (err, req, res, next) => {
     }
 
     const isProd = process.env.NODE_ENV === 'production';
-    const response = {
-        success: false,
-        message
-    };
+    const response = { success: false, message };
 
     if (details && !isProd) response.details = details;
     if (!isProd && statusCode === 500) response.error = err.name;
 
     if (statusCode >= 500) {
-        console.error([ERROR]  , err.message);
+        console.error(`[ERROR] ${req.method} ${req.originalUrl}`, err.message);
     }
 
     res.status(statusCode).json(response);
