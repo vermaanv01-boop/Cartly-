@@ -2,7 +2,13 @@
 const Cart = require('../models/cartModel');
 const Product = require('../models/product');
 
-const isOwnerOrAdmin = (req, order) => req.user.role === 'admin' || order.user.toString() === req.user._id.toString();
+const getOwnerId = (order) => {
+    if (!order || !order.user) return null;
+    if (order.user._id) return order.user._id.toString();
+    return order.user.toString();
+};
+
+const isOwnerOrAdmin = (req, order) => req.user.role === 'admin' || getOwnerId(order) === req.user._id.toString();
 
 const createOrder = async (req, res, next) => {
     try {
