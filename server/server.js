@@ -56,24 +56,27 @@ app.use(cors({
 app.use(express.json({ limit: '100kb' }));
 app.use(mongoSanitize);
 
-const apiLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000,
-    max: 200,
-    standardHeaders: true,
-    legacyHeaders: false,
-    message: { success: false, message: 'Too many requests, please try again later' }
-});
-const authLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000,
-    max: 20,
-    standardHeaders: true,
-    legacyHeaders: false,
-    message: { success: false, message: 'Too many auth attempts, please try again later' }
-});
+const isTest = process.env.NODE_ENV === 'test';
+if (!isTest) {
+    const apiLimiter = rateLimit({
+        windowMs: 15 * 60 * 1000,
+        max: 200,
+        standardHeaders: true,
+        legacyHeaders: false,
+        message: { success: false, message: 'Too many requests, please try again later' }
+    });
+    const authLimiter = rateLimit({
+        windowMs: 15 * 60 * 1000,
+        max: 20,
+        standardHeaders: true,
+        legacyHeaders: false,
+        message: { success: false, message: 'Too many auth attempts, please try again later' }
+    });
 
-app.use(apiLimiter);
-app.use('/user/login', authLimiter);
-app.use('/user/register', authLimiter);
+    app.use(apiLimiter);
+    app.use('/user/login', authLimiter);
+    app.use('/user/register', authLimiter);
+}
 
 swaggerDocs(app);
 
@@ -106,4 +109,3 @@ if (require.main === module) {
 }
 
 module.exports = app;
-
