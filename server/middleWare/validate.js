@@ -72,6 +72,7 @@ const productCreateRules = [
     body('description').trim().notEmpty().withMessage('description is required').isLength({ max: 2000 }),
     body('stock').isInt({ min: 0 }).withMessage('stock must be >= 0'),
     body('category').trim().notEmpty().withMessage('category is required').isLength({ max: 100 }),
+    body('isActive').optional().isBoolean(),
     handleValidation
 ];
 
@@ -83,6 +84,7 @@ const productUpdateRules = [
     body('description').optional().trim().notEmpty().isLength({ max: 2000 }),
     body('stock').optional().isInt({ min: 0 }).withMessage('stock must be >= 0'),
     body('category').optional().trim().notEmpty().isLength({ max: 100 }),
+    body('isActive').optional().isBoolean(),
     handleValidation
 ];
 
@@ -90,17 +92,19 @@ const productCodeParamRules = [param('product_code').trim().notEmpty().withMessa
 
 const cartAddRules = [
     body('product_code').trim().notEmpty().withMessage('product_code is required'),
-    body('quantity').optional().isInt({ min: 1 }).withMessage('quantity must be >= 1'),
+    body('quantity').optional().isInt({ min: 1, max: 1000 }).withMessage('quantity must be between 1 and 1000'),
     body('userID').not().exists().withMessage('userID must not be provided'),
     body('user').not().exists().withMessage('user must not be provided'),
+    body('price').not().exists().withMessage('price must not be provided by client'),
     handleValidation
 ];
 
 const cartUpdateRules = [
     body('product_code').trim().notEmpty().withMessage('product_code is required'),
-    body('quantity').isInt({ min: 1 }).withMessage('quantity must be >= 1'),
+    body('quantity').isInt({ min: 1, max: 1000 }).withMessage('quantity must be between 1 and 1000'),
     body('userID').not().exists().withMessage('userID must not be provided'),
     body('user').not().exists().withMessage('user must not be provided'),
+    body('price').not().exists().withMessage('price must not be provided by client'),
     handleValidation
 ];
 
@@ -111,23 +115,46 @@ const cartRemoveRules = [
     handleValidation
 ];
 
+const shippingAddressRules = [
+    body('shippingAddress').optional().isObject().withMessage('shippingAddress must be an object'),
+    body('shippingAddress.address_line_1').optional().isString().isLength({ max: 200 }),
+    body('shippingAddress.address_line_2').optional().isString().isLength({ max: 200 }),
+    body('shippingAddress.area').optional().isString().isLength({ max: 100 }),
+    body('shippingAddress.city').optional().isString().isLength({ max: 100 }),
+    body('shippingAddress.state').optional().isString().isLength({ max: 100 }),
+    body('shippingAddress.pincode').optional().isInt({ min: 100000, max: 999999 }).withMessage('Invalid pincode'),
+    body('shippingAddress.nation').optional().isString().isLength({ max: 100 }),
+    body('shippingAddress.full_name').optional().isString().isLength({ max: 100 }),
+    body('shippingAddress.mobile_no').optional().isString().isLength({ max: 20 }),
+];
+
 const orderCreateRules = [
-    body('items').optional().isArray({ min: 1 }).withMessage('items must be a non-empty array'),
-    body('items.*.product_code').optional().trim().notEmpty().withMessage('product_code is required'),
-    body('items.*.quantity').optional().isInt({ min: 1 }).withMessage('quantity must be >= 1'),
+    // Client must NOT send items/prices/totals; server builds order from authenticated cart.
+    body('items').not().exists().withMessage('items must not be provided by client; order is created from cart'),
     body('totalAmount').not().exists().withMessage('totalAmount must not be provided by client'),
     body('price').not().exists().withMessage('price must not be provided by client'),
     body('user').not().exists().withMessage('user must not be provided by client'),
+    body('userID').not().exists().withMessage('userID must not be provided by client'),
     body('status').not().exists().withMessage('status cannot be set on create'),
+    body('paymentStatus').not().exists().withMessage('paymentStatus cannot be set on create'),
+    body('idempotencyKey').optional().isString().isLength({ max: 128 }),
+    ...shippingAddressRules,
     handleValidation
 ];
 
 const orderUpdateRules = [
     objectIdParam('id'),
-    body('status').isIn(['Pending', 'Shipped', 'Delivered', 'Cancelled']).withMessage('Invalid status'),
+    body('status').isIn(['Pending', 'Confirmed', 'Shipped', 'Delivered', 'Cancelled']).withMessage('Invalid status'),
     body('items').not().exists().withMessage('items cannot be updated via this endpoint'),
     body('totalAmount').not().exists().withMessage('totalAmount cannot be updated via this endpoint'),
     body('user').not().exists().withMessage('user cannot be updated via this endpoint'),
+    body('paymentStatus').not().exists().withMessage('paymentStatus cannot be updated via this endpoint'),
+    handleValidation
+];
+
+const orderCancelRules = [
+    objectIdParam('id'),
+    body('reason').optional().isString().isLength({ max: 500 }),
     handleValidation
 ];
 
@@ -144,5 +171,6 @@ module.exports = {
     cartUpdateRules,
     cartRemoveRules,
     orderCreateRules,
-    orderUpdateRules
+    orderUpdateRules,
+    orderCancelRules
 };
