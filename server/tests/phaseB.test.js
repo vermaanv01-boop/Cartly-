@@ -206,16 +206,27 @@ test('INVENTORY: stock deducted on successful order; insufficient inventory bloc
   const cart = await Cart.findOne({ user: buyer.user._id });
   assert.equal(cart.items.length, 0);
 
-  // insufficient inventory
+  // insufficient inventory at cart-add level
   const buyer2 = await registerAndLogin(32, 'customer');
-  await api().post('/cart/add').set('Authorization', `Bearer ${buyer2.token}`).send({ product_code: 'P400', quantity: 2 });
-  res = await api().post('/order/create').set('Authorization', `Bearer ${buyer2.token}`).send({
+  const addOver = await api().post('/cart/add').set('Authorization', `Bearer ${buyer2.token}`).send({ product_code: 'P400', quantity: 2 });
+  assert.equal(addOver.status, 400);
+  assert.match(addOver.body.message, /Insufficient stock/);
+
+  // insufficient inventory at checkout level (stock reduced after cart add)
+  const buyer3 = await registerAndLogin(33, 'customer');
+  await createProduct(admin.token, { product_code: 'P401', price: 10, stock: 2 });
+  const addOk = await api().post('/cart/add').set('Authorization', `Bearer ${buyer3.token}`).send({ product_code: 'P401', quantity: 2 });
+  assert.equal(addOk.status, 200);
+  await Product.updateOne({ product_code: 'P401' }, { $set: { stock: 1 } }); // simulate concurrent depletion
+  res = await api().post('/order/create').set('Authorization', `Bearer ${buyer3.token}`).send({
     shippingAddress: { address_line_1: '2 Main', city: 'Pune', state: 'MH', pincode: 411001 }
   });
   assert.equal(res.status, 400);
   assert.match(res.body.message, /Insufficient stock/);
   const pAfter = await Product.findOne({ product_code: 'P400' });
   assert.equal(pAfter.stock, 1); // unchanged
+  const p401 = await Product.findOne({ product_code: 'P401' });
+  assert.equal(p401.stock, 1); // unchanged by failed checkout
 });
 
 test('INVENTORY/ORDERS: concurrent checkout does not oversell; transaction keeps consistency', async () => {
