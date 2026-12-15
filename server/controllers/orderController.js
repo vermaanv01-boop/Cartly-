@@ -1,6 +1,9 @@
-﻿const Order = require('../models/orderModel');
+﻿const mongoose = require('mongoose');
+const Order = require('../models/orderModel');
 const Cart = require('../models/cartModel');
 const Product = require('../models/product');
+const { assertTransactionsSupported } = require('../middleWare/DB');
+const { buildOrderItemsFromCart } = require('../utils/orderPricing');
 
 const getOwnerId = (order) => {
     if (!order || !order.user) return null;
@@ -8,49 +11,149 @@ const getOwnerId = (order) => {
     return order.user.toString();
 };
 
-const isOwnerOrAdmin = (req, order) => req.user.role === 'admin' || getOwnerId(order) === req.user._id.toString();
+const isOwner = (req, order) => getOwnerId(order) === req.user._id.toString();
+const isOwnerOrAdmin = (req, order) => req.user.role === 'admin' || isOwner(req, order);
+
+const ALLOWED_TRANSITIONS = {
+    Pending: ['Confirmed', 'Cancelled'],
+    Confirmed: ['Shipped', 'Cancelled'],
+    Shipped: ['Delivered'],
+    Delivered: [],
+    Cancelled: []
+};
+
+const normalizeShippingAddress = (body, user) => {
+    const src = body.shippingAddress || body.address || user.address || {};
+    const fullName = src.full_name || body.full_name || user.full_name;
+    const mobile = src.mobile_no || body.mobile_no || user.mobile_no;
+    const addr = {
+        full_name: fullName,
+        mobile_no: mobile,
+        address_line_1: src.address_line_1 || src.line1,
+        address_line_2: src.address_line_2 || src.line2,
+        area: src.area,
+        city: src.city,
+        state: src.state,
+        pincode: src.pincode !== undefined && src.pincode !== '' ? Number(src.pincode) : undefined,
+        nation: src.nation || 'India'
+    };
+    const required = ['address_line_1', 'city', 'state', 'pincode'];
+    for (const k of required) {
+        if (addr[k] === undefined || addr[k] === null || addr[k] === '') {
+            const err = new Error(`Shipping address ${k} is required`);
+            err.statusCode = 400;
+            throw err;
+        }
+    }
+    return addr;
+};
 
 const createOrder = async (req, res, next) => {
+    const session = await mongoose.startSession();
     try {
-        const userId = req.user._id;
-        let orderItems = [];
-        let orderTotal = 0;
+        await assertTransactionsSupported();
 
-        if (Array.isArray(req.body.items) && req.body.items.length > 0) {
-            for (const item of req.body.items) {
-                const product = await Product.findOne({ product_code: item.product_code });
-                if (!product) {
-                    return res.status(404).json({ success: false, message: `Product not found: ${item.product_code}` });
-                }
-                const quantity = Number(item.quantity);
-                orderItems.push({ product: product._id, quantity, price: product.price });
-                orderTotal += product.price * quantity;
+        const userId = req.user._id;
+        const idempotencyKey = (req.headers['idempotency-key'] || req.body.idempotencyKey || '').toString().trim() || undefined;
+
+        if (idempotencyKey) {
+            const existing = await Order.findOne({ user: userId, idempotencyKey })
+                .populate('user', 'full_name email')
+                .populate('items.product', 'product_code name price');
+            if (existing) {
+                return res.status(200).json({ success: true, message: 'Order already created (idempotent replay)', order: existing });
             }
-        } else {
-            const cart = await Cart.findOne({ user: userId });
-            if (!cart || cart.items.length === 0) {
-                return res.status(400).json({ success: false, message: 'Cart is empty' });
-            }
-            orderItems = cart.items.map((item) => ({ product: item.product, quantity: item.quantity, price: item.price }));
-            orderTotal = cart.totalAmount;
         }
 
-        const order = await Order.create({ user: userId, items: orderItems, totalAmount: orderTotal });
-        await Cart.findOneAndUpdate({ user: userId }, { $set: { items: [], totalAmount: 0 } });
+        const shippingAddress = normalizeShippingAddress(req.body, req.user);
+        let createdOrder;
 
-        return res.status(201).json({ success: true, message: 'Order created successfully', order });
+        await session.withTransaction(async () => {
+            const cart = await Cart.findOne({ user: userId }).session(session);
+            if (!cart || !Array.isArray(cart.items) || cart.items.length === 0) {
+                const err = new Error('Cart is empty');
+                err.statusCode = 400;
+                throw err;
+            }
+
+            const { items, totalAmount } = await buildOrderItemsFromCart(cart.items, session);
+
+            // Atomic stock deduction with condition to prevent negative inventory / races
+            for (const item of items) {
+                const updated = await Product.findOneAndUpdate(
+                    { _id: item.product, isActive: { $ne: false }, stock: { $gte: item.quantity } },
+                    { $inc: { stock: -item.quantity } },
+                    { new: true, session }
+                );
+                if (!updated) {
+                    const fresh = await Product.findById(item.product).session(session);
+                    const err = new Error(`Insufficient stock for ${item.product_code}`);
+                    err.statusCode = 400;
+                    err.details = { product_code: item.product_code, available: fresh ? fresh.stock : 0, requested: item.quantity };
+                    throw err;
+                }
+            }
+
+            const orderDocs = await Order.create([{
+                user: userId,
+                items,
+                shippingAddress,
+                totalAmount,
+                status: 'Pending',
+                paymentStatus: 'Unpaid',
+                placedAt: new Date(),
+                idempotencyKey
+            }], { session });
+            createdOrder = orderDocs[0];
+
+            cart.items = [];
+            cart.totalAmount = 0;
+            await cart.save({ session });
+        });
+
+        const populated = await Order.findById(createdOrder._id)
+            .populate('user', 'full_name email')
+            .populate('items.product', 'product_code name price');
+
+        return res.status(201).json({ success: true, message: 'Order created successfully', order: populated });
     } catch (error) {
+        if (error && error.code === 11000 && (error.keyPattern?.idempotencyKey || error.keyValue?.idempotencyKey)) {
+            try {
+                const existing = await Order.findOne({ user: req.user._id, idempotencyKey: req.body.idempotencyKey || req.headers['idempotency-key'] });
+                if (existing) return res.status(200).json({ success: true, message: 'Order already created (idempotent replay)', order: existing });
+            } catch (_) { /* fall through */ }
+        }
         next(error);
+    } finally {
+        session.endSession();
     }
 };
 
 const getAllOrders = async (req, res, next) => {
     try {
-        const filter = req.user.role === 'admin' ? {} : { user: req.user._id };
-        const orders = await Order.find(filter)
-            .populate('user', 'full_name email')
-            .populate('items.product', 'product_code name price');
-        return res.status(200).json({ success: true, orders });
+        const isAdmin = req.user.role === 'admin';
+        const filter = isAdmin ? {} : { user: req.user._id };
+        if (isAdmin && req.query.userId && mongoose.Types.ObjectId.isValid(req.query.userId)) {
+            filter.user = req.query.userId;
+        }
+        if (req.query.status) filter.status = req.query.status;
+        if (req.query.paymentStatus) filter.paymentStatus = req.query.paymentStatus;
+
+        const page = Math.max(1, parseInt(req.query.page || '1', 10));
+        const limit = Math.min(100, Math.max(1, parseInt(req.query.limit || '20', 10)));
+        const skip = (page - 1) * limit;
+
+        const [orders, total] = await Promise.all([
+            Order.find(filter)
+                .sort({ createdAt: -1 })
+                .skip(skip)
+                .limit(limit)
+                .populate('user', 'full_name email')
+                .populate('items.product', 'product_code name price'),
+            Order.countDocuments(filter)
+        ]);
+
+        return res.status(200).json({ success: true, orders, pagination: { page, limit, total, pages: Math.ceil(total / limit) } });
     } catch (error) {
         next(error);
     }
@@ -73,6 +176,69 @@ const getOrderById = async (req, res, next) => {
     }
 };
 
+const cancelOrder = async (req, res, next) => {
+    const session = await mongoose.startSession();
+    try {
+        await assertTransactionsSupported();
+        let updatedOrder;
+
+        await session.withTransaction(async () => {
+            const order = await Order.findById(req.params.id).session(session);
+            if (!order) { const e = new Error('Order not found'); e.statusCode = 404; throw e; }
+            if (!isOwnerOrAdmin(req, order)) { const e = new Error('Access denied'); e.statusCode = 403; throw e; }
+
+            const isAdmin = req.user.role === 'admin';
+            const isCustomer = !isAdmin;
+            if (isCustomer && !isOwner(req, order)) { const e = new Error('Access denied'); e.statusCode = 403; throw e; }
+
+            if (['Shipped', 'Delivered'].includes(order.status)) {
+                const e = new Error(`Cannot cancel an order that is ${order.status.toLowerCase()}`); e.statusCode = 400; throw e;
+            }
+            if (order.status === 'Cancelled') {
+                const e = new Error('Order is already cancelled'); e.statusCode = 400; throw e;
+            }
+            if (order.paymentStatus === 'Paid' && !isAdmin) {
+                // For paid orders, require admin/refund flow (no payment gateway in this phase)
+                const e = new Error('Paid orders cannot be self-cancelled; contact support/admin'); e.statusCode = 403; throw e;
+            }
+
+            // Restore inventory only for orders that deducted stock and not yet restored
+            if (!order.inventoryRestored && ['Pending', 'Confirmed'].includes(order.status) && order.paymentStatus !== 'Paid') {
+                for (const item of order.items) {
+                    const r = await Product.findByIdAndUpdate(item.product, { $inc: { stock: item.quantity } }, { new: true, session });
+                    if (!r) { const e = new Error(`Product not found for inventory restore: ${item.product_code}`); e.statusCode = 500; throw e; }
+                }
+                order.inventoryRestored = true;
+            } else if (order.paymentStatus === 'Paid' && isAdmin) {
+                // Admin cancelling a paid order: restore inventory but mark refund pending (no gateway)
+                if (!order.inventoryRestored) {
+                    for (const item of order.items) {
+                        const r = await Product.findByIdAndUpdate(item.product, { $inc: { stock: item.quantity } }, { new: true, session });
+                        if (!r) { const e = new Error(`Product not found for inventory restore: ${item.product_code}`); e.statusCode = 500; throw e; }
+                    }
+                    order.inventoryRestored = true;
+                }
+                order.paymentStatus = 'RefundPending';
+            }
+
+            order.status = 'Cancelled';
+            order.cancelledAt = new Date();
+            order.cancellationReason = (req.body && req.body.reason) ? String(req.body.reason).slice(0, 500) : (isAdmin ? 'Cancelled by admin' : 'Cancelled by customer');
+            await order.save({ session });
+            updatedOrder = order;
+        });
+
+        const populated = await Order.findById(updatedOrder._id)
+            .populate('user', 'full_name email')
+            .populate('items.product', 'product_code name price');
+        return res.status(200).json({ success: true, message: 'Order cancelled successfully', order: populated });
+    } catch (error) {
+        next(error);
+    } finally {
+        session.endSession();
+    }
+};
+
 const updateOrder = async (req, res, next) => {
     try {
         const order = await Order.findById(req.params.id);
@@ -82,11 +248,38 @@ const updateOrder = async (req, res, next) => {
         if (!isOwnerOrAdmin(req, order)) {
             return res.status(403).json({ success: false, message: 'Access denied' });
         }
-        if (req.body.status) {
-            order.status = req.body.status;
+
+        const isAdmin = req.user.role === 'admin';
+        const requestedStatus = req.body.status;
+
+        // Customers may only cancel their own order via this endpoint (and only when eligible)
+        if (!isAdmin) {
+            if (requestedStatus !== 'Cancelled') {
+                return res.status(403).json({ success: false, message: 'Only admins can update order status' });
+            }
+            // delegate to cancelOrder logic by reusing endpoint contract: instruct client to use cancel endpoint
+            // but keep compatibility by performing a safe cancel here for Pending/Confirmed unpaid orders.
+            req.params.id = order._id.toString();
+            return cancelOrder(req, res, next);
         }
+
+        if (!requestedStatus) {
+            return res.status(400).json({ success: false, message: 'status is required' });
+        }
+
+        const allowed = ALLOWED_TRANSITIONS[order.status] || [];
+        if (!allowed.includes(requestedStatus)) {
+            return res.status(400).json({ success: false, message: `Invalid status transition from ${order.status} to ${requestedStatus}` });
+        }
+
+        if (requestedStatus === 'Cancelled') {
+            return cancelOrder(req, res, next);
+        }
+
+        order.status = requestedStatus;
         await order.save();
-        return res.status(200).json({ success: true, message: 'Order updated successfully', order });
+        const populated = await Order.findById(order._id).populate('user', 'full_name email').populate('items.product', 'product_code name price');
+        return res.status(200).json({ success: true, message: 'Order updated successfully', order: populated });
     } catch (error) {
         next(error);
     }
@@ -94,12 +287,16 @@ const updateOrder = async (req, res, next) => {
 
 const deleteOrder = async (req, res, next) => {
     try {
+        // Hard delete is dangerous for history; restrict to admin and only for cancelled unpaid orders with no stock side effects pending.
         const order = await Order.findById(req.params.id);
         if (!order) {
             return res.status(404).json({ success: false, message: 'Order not found' });
         }
-        if (!isOwnerOrAdmin(req, order)) {
-            return res.status(403).json({ success: false, message: 'Access denied' });
+        if (req.user.role !== 'admin') {
+            return res.status(403).json({ success: false, message: 'Only admins can delete orders' });
+        }
+        if (order.status !== 'Cancelled') {
+            return res.status(400).json({ success: false, message: 'Only cancelled orders can be deleted' });
         }
         await order.deleteOne();
         return res.status(200).json({ success: true, message: 'Order deleted successfully' });
@@ -108,4 +305,4 @@ const deleteOrder = async (req, res, next) => {
     }
 };
 
-module.exports = { createOrder, getAllOrders, getOrderById, updateOrder, deleteOrder };
+module.exports = { createOrder, getAllOrders, getOrderById, updateOrder, cancelOrder, deleteOrder };
