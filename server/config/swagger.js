@@ -7,7 +7,7 @@ const swaggerOptions = {
     info: {
       title: 'Cartly API',
       version: '1.0.0',
-      description: 'Cartly ecommerce API (Phase A security foundation)'
+      description: 'Cartly ecommerce API (Phase B: cart/order/inventory/transactions)'
     },
     servers: [{ url: process.env.API_BASE_URL || 'http://localhost:3002' }],
     components: {
@@ -40,16 +40,17 @@ swaggerSpec.paths = {
   '/product/create-product': { post: { tags: ['Products'], summary: 'Create product (admin)', security: [{ bearerAuth: [] }], responses: { 201: { description: 'Created' }, 403: { description: 'Forbidden' } } } },
   '/product/update/{product_code}': { put: { tags: ['Products'], summary: 'Update product (admin)', security: [{ bearerAuth: [] }], parameters: [{ name: 'product_code', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'OK' } } } },
   '/product/delete/{product_code}': { delete: { tags: ['Products'], summary: 'Delete product (admin)', security: [{ bearerAuth: [] }], parameters: [{ name: 'product_code', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'OK' } } } },
-  '/cart': { get: { tags: ['Cart'], summary: 'View own cart', security: [{ bearerAuth: [] }], responses: { 200: { description: 'OK' } } } },
-  '/cart/add': { post: { tags: ['Cart'], summary: 'Add to own cart', security: [{ bearerAuth: [] }], responses: { 200: { description: 'OK' } } } },
-  '/cart/update': { put: { tags: ['Cart'], summary: 'Update own cart item', security: [{ bearerAuth: [] }], responses: { 200: { description: 'OK' } } } },
+  '/cart': { get: { tags: ['Cart'], summary: 'View own cart (server-priced)', security: [{ bearerAuth: [] }], responses: { 200: { description: 'OK' } } } },
+  '/cart/add': { post: { tags: ['Cart'], summary: 'Add to own cart (stock-validated)', security: [{ bearerAuth: [] }], responses: { 200: { description: 'OK' } } } },
+  '/cart/update': { put: { tags: ['Cart'], summary: 'Update own cart item quantity', security: [{ bearerAuth: [] }], responses: { 200: { description: 'OK' } } } },
   '/cart/remove': { delete: { tags: ['Cart'], summary: 'Remove own cart item', security: [{ bearerAuth: [] }], responses: { 200: { description: 'OK' } } } },
   '/cart/clear': { delete: { tags: ['Cart'], summary: 'Clear own cart', security: [{ bearerAuth: [] }], responses: { 200: { description: 'OK' } } } },
-  '/order/create': { post: { tags: ['Orders'], summary: 'Create order for authenticated user', security: [{ bearerAuth: [] }], responses: { 201: { description: 'Created' } } } },
-  '/order': { get: { tags: ['Orders'], summary: 'List own orders (admin: all)', security: [{ bearerAuth: [] }], responses: { 200: { description: 'OK' } } } },
+  '/order/create': { post: { tags: ['Orders'], summary: 'Create order from authenticated cart (transactional)', security: [{ bearerAuth: [] }], responses: { 201: { description: 'Created' }, 503: { description: 'Transactions not supported' } } } },
+  '/order': { get: { tags: ['Orders'], summary: 'List own orders (admin: all, filterable)', security: [{ bearerAuth: [] }], responses: { 200: { description: 'OK' } } } },
   '/order/{id}': { get: { tags: ['Orders'], summary: 'Get order (owner/admin)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'OK' }, 403: { description: 'Forbidden' } } } },
-  '/order/update/{id}': { put: { tags: ['Orders'], summary: 'Update order status (owner/admin)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'OK' } } } },
-  '/order/delete/{id}': { delete: { tags: ['Orders'], summary: 'Delete order (owner/admin)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'OK' } } } }
+  '/order/{id}/cancel': { post: { tags: ['Orders'], summary: 'Cancel eligible order (restores stock when applicable)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'OK' } } } },
+  '/order/update/{id}': { put: { tags: ['Orders'], summary: 'Update order status (admin; customer cancel only)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'OK' } } } },
+  '/order/delete/{id}': { delete: { tags: ['Orders'], summary: 'Delete cancelled order (admin only)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'OK' } } } }
 };
 
 const swaggerDocs = (app) => {
