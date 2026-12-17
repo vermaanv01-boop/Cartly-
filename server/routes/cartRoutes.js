@@ -17,3 +17,4 @@ router.post('/delete-cart/:userID', auth, cartRemoveRules, cartController.delete
 router.post('/clear-cart/:userID', auth, cartController.clearCart);
 
 module.exports = router;
+

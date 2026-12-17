@@ -21,3 +21,4 @@ productSchema.index({ isActive: 1, categoryRef: 1, price: 1, createdAt: -1 });
 productSchema.index({ isActive: 1, popularity: -1, createdAt: -1 });
 
 module.exports = mongoose.model("product", productSchema);
+

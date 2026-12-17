@@ -1,4 +1,4 @@
-const test = require('node:test');
+﻿const test = require('node:test');
 const assert = require('node:assert/strict');
 const request = require('supertest');
 const mongoose = require('mongoose');
@@ -62,7 +62,7 @@ test('setup: start replica set + app', async () => {
   process.env.NODE_ENV = 'test';
 
   app = require('../server');
-  const connectDB = require('../middleWare/DB');
+  const connectDB = require('../middleware/DB');
   await connectDB();
   User = require('../models/userModel');
   Product = require('../models/product');
@@ -346,3 +346,4 @@ test('teardown', async () => {
   await mongoose.disconnect();
   if (replset) await replset.stop();
 });
+

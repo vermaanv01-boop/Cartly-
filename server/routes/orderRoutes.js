@@ -17,3 +17,4 @@ router.post('/updateOrder/:id', auth, orderUpdateRules, orderController.updateOr
 router.post('/deleteOrder/:id', auth, authorize('admin'), idParamRules, orderController.deleteOrder);
 
 module.exports = router;
+

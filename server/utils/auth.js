@@ -35,3 +35,4 @@ const pick = (obj, allowed) => {
 };
 
 module.exports = { signToken, sanitizeUser, pick };
+

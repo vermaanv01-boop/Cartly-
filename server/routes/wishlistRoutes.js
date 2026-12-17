@@ -10,3 +10,4 @@ router.delete('/remove/:productId', auth, wishlistProductParamRules, wishlistCon
 router.delete('/clear', auth, wishlistController.clearWishlist);
 
 module.exports = router;
+

@@ -94,3 +94,4 @@ const clearWishlist = async (req, res, next) => {
 };
 
 module.exports = { getWishlist, addToWishlist, removeFromWishlist, clearWishlist };
+

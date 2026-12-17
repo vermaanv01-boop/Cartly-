@@ -15,3 +15,4 @@ router.delete('/delete/:product_code', auth, authorize('admin'), productCodePara
 router.post('/delete/:product_code', auth, authorize('admin'), productCodeParamRules, productController.deleteProduct);
 
 module.exports = router;
+

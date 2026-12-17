@@ -172,3 +172,4 @@ const clearCart = async (req, res, next) => {
 };
 
 module.exports = { addToCart, viewCart, updateCart, deleteCart, clearCart };
+

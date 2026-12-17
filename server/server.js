@@ -2,7 +2,7 @@
 const helmet = require('helmet');
 const cors = require('cors');
 const { rateLimit } = require('express-rate-limit');
-const connectDb = require('./middleWare/DB');
+const connectDb = require('./middleware/DB');
 const userRoutes = require('./routes/userRoutes');
 const productRoutes = require('./routes/productRoutes');
 const cartRoutes = require('./routes/cartRoutes');
@@ -113,3 +113,4 @@ if (require.main === module) {
 }
 
 module.exports = app;
+

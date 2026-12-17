@@ -11,3 +11,4 @@ router.put('/:id', auth, authorize('admin'), categoryUpdateRules, categoryContro
 router.delete('/:id', auth, authorize('admin'), categoryIdParamRules, categoryController.deleteCategory);
 
 module.exports = router;
+

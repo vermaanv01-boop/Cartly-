@@ -231,3 +231,4 @@ const toggleProductActive = async (req, res, next) => {
 };
 
 module.exports = { createProduct, getAllProducts, productFindByCode, getRelatedProducts, updateProduct, deleteProduct, toggleProductActive };
+

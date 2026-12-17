@@ -64,7 +64,7 @@ test('setup: start replica set + app', async () => {
 
   // require after env set
   app = require('../server');
-  const connectDB = require('../middleWare/DB');
+  const connectDB = require('../middleware/DB');
   await connectDB();
   User = require('../models/userModel');
   Product = require('../models/product');
@@ -373,3 +373,4 @@ test('teardown', async () => {
   await mongoose.disconnect();
   if (replset) await replset.stop();
 });
+

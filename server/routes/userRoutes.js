@@ -20,3 +20,4 @@ router.delete('/delete/:id', auth, idParamRules, userController.deleteUser);
 router.post('/delete/:id', auth, idParamRules, userController.deleteUser);
 
 module.exports = router;
+

@@ -2,7 +2,7 @@
 const Order = require('../models/orderModel');
 const Cart = require('../models/cartModel');
 const Product = require('../models/product');
-const { assertTransactionsSupported } = require('../middleWare/DB');
+const { assertTransactionsSupported } = require('../middleware/DB');
 const { buildOrderItemsFromCart } = require('../utils/orderPricing');
 
 const getOwnerId = (order) => {
@@ -306,3 +306,4 @@ const deleteOrder = async (req, res, next) => {
 };
 
 module.exports = { createOrder, getAllOrders, getOrderById, updateOrder, cancelOrder, deleteOrder };
+
