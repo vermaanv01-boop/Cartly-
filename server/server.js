@@ -7,6 +7,8 @@ const userRoutes = require('./routes/userRoutes');
 const productRoutes = require('./routes/productRoutes');
 const cartRoutes = require('./routes/cartRoutes');
 const orderRoutes = require('./routes/orderRoutes');
+const categoryRoutes = require('./routes/categoryRoutes');
+const wishlistRoutes = require('./routes/wishlistRoutes');
 const { swaggerDocs } = require('./config/swagger');
 const { notFound, errorHandler } = require('./middleware/error');
 
@@ -88,6 +90,8 @@ app.use('/user', userRoutes);
 app.use('/product', productRoutes);
 app.use('/cart', cartRoutes);
 app.use('/order', orderRoutes);
+app.use('/category', categoryRoutes);
+app.use('/wishlist', wishlistRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
