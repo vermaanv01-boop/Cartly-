@@ -342,6 +342,66 @@ test('REGRESSION: Phase B cart/order flow still works (server-side pricing, stoc
   assert.equal(prod.stock, 1);
 });
 
+
+test('AUTH/USER: inactive login blocked; deletion blocked with active orders; soft-delete preserves order history', async () => {
+  await mongoose.connection.db.dropDatabase();
+  const admin = await registerAndLogin(70, 'admin');
+  const buyer = await registerAndLogin(71, 'customer');
+  const cat = await createCategory(admin.token, { name: 'DelCat' });
+  await createProduct(admin.token, { product_code: 'DEL1', name: 'Del Prod', price: 10, stock: 5, category: cat._id, description: 'd' });
+
+  // inactive user cannot login
+  await User.updateOne({ _id: buyer.user._id }, { $set: { isActive: 'InActive' } });
+  const inactiveLogin = await api().post('/user/login').send({ email: buyer.creds.email, password: buyer.creds.password });
+  assert.equal(inactiveLogin.status, 403);
+
+  // reactivate for order flow
+  await User.updateOne({ _id: buyer.user._id }, { $set: { isActive: 'Active' } });
+  const login2 = await api().post('/user/login').send({ email: buyer.creds.email, password: buyer.creds.password });
+  const token2 = login2.body.token;
+
+  await api().post('/cart/add').set('Authorization', `Bearer ${token2}`).send({ product_code: 'DEL1', quantity: 1 });
+  const orderRes = await api().post('/order/create').set('Authorization', `Bearer ${token2}`).send({ shippingAddress: { address_line_1: '1 Main', city: 'Pune', state: 'MH', pincode: 411001 } });
+  assert.equal(orderRes.status, 201);
+  const orderId = orderRes.body.order._id;
+
+  // cannot delete with active order
+  const delBlocked = await api().delete(`/user/${buyer.user._id}`).set('Authorization', `Bearer ${token2}`);
+  assert.equal(delBlocked.status, 409);
+
+  // cancel order (admin) then delete should soft-delete (preserve history)
+  await api().post(`/order/${orderId}/cancel`).set('Authorization', `Bearer ${admin.token}`).send({ reason: 'test' });
+  const delOk = await api().delete(`/user/${buyer.user._id}`).set('Authorization', `Bearer ${admin.token}`);
+  assert.equal(delOk.status, 200);
+  assert.match(delOk.body.message, /order history preserved/i);
+
+  const dbUser = await User.findById(buyer.user._id);
+  assert.ok(dbUser);
+  assert.equal(dbUser.isActive, 'InActive');
+  assert.notEqual(dbUser.email, buyer.creds.email);
+  const orderStill = await Order.findById(orderId);
+  assert.ok(orderStill); // preserved
+  const cart = await Cart.findOne({ user: buyer.user._id });
+  const wl = await Wishlist.findOne({ user: buyer.user._id });
+  assert.equal(cart, null);
+  assert.equal(wl, null);
+
+  // cannot delete another user without auth/ownership
+  const other = await registerAndLogin(72, 'customer');
+  const other2 = await registerAndLogin(73, 'customer');
+  const forbidden = await api().delete(`/user/${other.user._id}`).set('Authorization', `Bearer ${other2.token}`);
+  assert.equal(forbidden.status, 403);
+});
+
+test('AUTH/USER: user with no orders is hard-deleted', async () => {
+  await mongoose.connection.db.dropDatabase();
+  const u = await registerAndLogin(80, 'customer');
+  const res = await api().delete(`/user/${u.user._id}`).set('Authorization', `Bearer ${u.token}`);
+  assert.equal(res.status, 200);
+  assert.match(res.body.message, /deleted successfully/i);
+  const dbUser = await User.findById(u.user._id);
+  assert.equal(dbUser, null);
+});
 test('teardown', async () => {
   await mongoose.disconnect();
   if (replset) await replset.stop();
