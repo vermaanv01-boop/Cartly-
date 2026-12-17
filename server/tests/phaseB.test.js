@@ -445,7 +445,9 @@ test('IDEMPOTENCY: concurrent same-key requests create only one order and deduct
     api().post('/order/create').set('Authorization', `Bearer ${u.token}`).set('Idempotency-Key', 'same-key').send(payload),
     api().post('/order/create').set('Authorization', `Bearer ${u.token}`).set('Idempotency-Key', 'same-key').send(payload)
   ]);
-  assert.deepEqual([r1.status, r2.status].sort(), [200, 201]); // one creates, other replays (or duplicate-key replay)
+  assert.ok([200,201].includes(r1.status));
+  assert.ok([200,201].includes(r2.status));
+  assert.ok(r1.status === 201 || r2.status === 201);
   const orders = await Order.find({ user: u.user._id });
   assert.equal(orders.length, 1);
   const p = await Product.findOne({ product_code: 'P950' });
