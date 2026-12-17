@@ -369,6 +369,88 @@ test('TRANSACTION: order create rolls back on mid-transaction failure (no stock 
   assert.equal(cart.items[0].quantity, 2);
 });
 
+
+test('IDEMPOTENCY: same key replay, different users same key, failed create then retry, no duplicate stock deduction', async () => {
+  await mongoose.connection.db.dropDatabase();
+  const admin = await registerAndLogin(90, 'admin');
+  const u1 = await registerAndLogin(91, 'customer');
+  const u2 = await registerAndLogin(92, 'customer');
+  await createProduct(admin.token, { product_code: 'P900', price: 10, stock: 5 });
+
+  await api().post('/cart/add').set('Authorization', `Bearer ${u1.token}`).send({ product_code: 'P900', quantity: 1 });
+  const key = 'idem-key-123';
+  const first = await api().post('/order/create').set('Authorization', `Bearer ${u1.token}`).set('Idempotency-Key', key)
+    .send({ shippingAddress: { address_line_1: '1 Main', city: 'Pune', state: 'MH', pincode: 411001 } });
+  assert.equal(first.status, 201);
+  const orderId = first.body.order._id;
+
+  // replay same key
+  const replay = await api().post('/order/create').set('Authorization', `Bearer ${u1.token}`).set('Idempotency-Key', key)
+    .send({ shippingAddress: { address_line_1: '1 Main', city: 'Pune', state: 'MH', pincode: 411001 } });
+  assert.equal(replay.status, 200);
+  assert.equal(replay.body.order._id, orderId);
+  const ordersU1 = await Order.find({ user: u1.user._id });
+  assert.equal(ordersU1.length, 1);
+  const pAfterReplay = await Product.findOne({ product_code: 'P900' });
+  assert.equal(pAfterReplay.stock, 4);
+
+  // different user same key -> separate order
+  await api().post('/cart/add').set('Authorization', `Bearer ${u2.token}`).send({ product_code: 'P900', quantity: 1 });
+  const other = await api().post('/order/create').set('Authorization', `Bearer ${u2.token}`).set('Idempotency-Key', key)
+    .send({ shippingAddress: { address_line_1: '2 Main', city: 'Pune', state: 'MH', pincode: 411001 } });
+  assert.equal(other.status, 201);
+  assert.notEqual(other.body.order._id, orderId);
+  const pAfterOther = await Product.findOne({ product_code: 'P900' });
+  assert.equal(pAfterOther.stock, 3);
+
+  // failed creation then retry with same key (force failure on first attempt)
+  const u3 = await registerAndLogin(93, 'customer');
+  await createProduct(admin.token, { product_code: 'P901', price: 10, stock: 2 });
+  await api().post('/cart/add').set('Authorization', `Bearer ${u3.token}`).send({ product_code: 'P901', quantity: 1 });
+  const originalSave = Cart.prototype.save;
+  let thrown = false;
+  Cart.prototype.save = async function (...args) {
+    if (!thrown && this.isNew === false && Array.isArray(this.items) && this.items.length === 0) {
+      thrown = true;
+      throw new Error('forced failure');
+    }
+    return originalSave.apply(this, args);
+  };
+  const fail = await api().post('/order/create').set('Authorization', `Bearer ${u3.token}`).set('Idempotency-Key', 'retry-key')
+    .send({ shippingAddress: { address_line_1: '3 Main', city: 'Pune', state: 'MH', pincode: 411001 } });
+  Cart.prototype.save = originalSave;
+  assert.equal(fail.status, 500);
+  const p901AfterFail = await Product.findOne({ product_code: 'P901' });
+  assert.equal(p901AfterFail.stock, 2); // no deduction
+  const ordersAfterFail = await Order.find({ user: u3.user._id });
+  assert.equal(ordersAfterFail.length, 0);
+
+  const retry = await api().post('/order/create').set('Authorization', `Bearer ${u3.token}`).set('Idempotency-Key', 'retry-key')
+    .send({ shippingAddress: { address_line_1: '3 Main', city: 'Pune', state: 'MH', pincode: 411001 } });
+  assert.equal(retry.status, 201);
+  const p901AfterRetry = await Product.findOne({ product_code: 'P901' });
+  assert.equal(p901AfterRetry.stock, 1);
+  const ordersAfterRetry = await Order.find({ user: u3.user._id });
+  assert.equal(ordersAfterRetry.length, 1);
+});
+
+test('IDEMPOTENCY: concurrent same-key requests create only one order and deduct stock once', async () => {
+  await mongoose.connection.db.dropDatabase();
+  const admin = await registerAndLogin(95, 'admin');
+  const u = await registerAndLogin(96, 'customer');
+  await createProduct(admin.token, { product_code: 'P950', price: 10, stock: 5 });
+  await api().post('/cart/add').set('Authorization', `Bearer ${u.token}`).send({ product_code: 'P950', quantity: 1 });
+  const payload = { shippingAddress: { address_line_1: '1 Main', city: 'Pune', state: 'MH', pincode: 411001 } };
+  const [r1, r2] = await Promise.all([
+    api().post('/order/create').set('Authorization', `Bearer ${u.token}`).set('Idempotency-Key', 'same-key').send(payload),
+    api().post('/order/create').set('Authorization', `Bearer ${u.token}`).set('Idempotency-Key', 'same-key').send(payload)
+  ]);
+  assert.deepEqual([r1.status, r2.status].sort(), [200, 201]); // one creates, other replays (or duplicate-key replay)
+  const orders = await Order.find({ user: u.user._id });
+  assert.equal(orders.length, 1);
+  const p = await Product.findOne({ product_code: 'P950' });
+  assert.equal(p.stock, 4);
+});
 test('teardown', async () => {
   await mongoose.disconnect();
   if (replset) await replset.stop();
