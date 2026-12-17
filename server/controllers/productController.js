@@ -16,7 +16,7 @@ const resolveCategoryInput = async (input, { required = false } = {}) => {
         const byId = await Category.findById(input);
         if (byId) return byId;
     }
-    const byName = await Category.findOne({ name: new RegExp(`^${escapeRegex(String(input).trim())}$`, 'i') });
+    const byName = await Category.findOne({ name: new RegExp('^' + escapeRegex(String(input).trim()) + '$', 'i') });
     if (byName) return byName;
     const e = new Error('Category not found');
     e.statusCode = 400;
@@ -67,63 +67,47 @@ const getAllProducts = async (req, res, next) => {
             inStock, sort = 'newest', includeInactive
         } = req.query;
 
-        const filter = {};
+        const and = [];
         const admin = isAdmin(req);
-        if (!(admin && includeInactive === 'true')) filter.isActive = true;
+        if (!(admin && includeInactive === 'true')) and.push({ isActive: true });
 
         if (search && String(search).trim()) {
             const q = String(search).trim().slice(0, 100);
             const rx = new RegExp(escapeRegex(q), 'i');
-            filter.$or = [{ name: rx }, { description: rx }, { product_code: rx }];
+            and.push({ $or: [{ name: rx }, { description: rx }, { product_code: rx }] });
         }
 
         if (category && String(category).trim()) {
             const catInput = String(category).trim();
             if (mongoose.Types.ObjectId.isValid(catInput)) {
-                filter.$or = [...(filter.$or || []), { categoryRef: catInput }];
-                // if search also set $or, combine properly
-                if (filter.$or && filter.$or.length > 1 && !filter.$and) {
-                    // restructure: (search OR) AND (category)
-                    const searchOr = filter.$or.filter(c => c.name || c.description || c.product_code);
-                    const catOr = [{ categoryRef: catInput }];
-                    delete filter.$or;
-                    filter.$and = [];
-                    if (searchOr.length) filter.$and.push({ $or: searchOr });
-                    filter.$and.push({ $or: catOr });
-                } else {
-                    delete filter.$or;
-                    filter.categoryRef = catInput;
-                }
+                and.push({ $or: [{ categoryRef: catInput }] });
             } else {
-                const cat = await Category.findOne({ name: new RegExp(`^${escapeRegex(catInput)}$`, 'i') });
-                const catOr = cat ? [{ categoryRef: cat._id }, { category: new RegExp(`^${escapeRegex(cat.name)}$`, 'i') }] : [{ category: new RegExp(`^${escapeRegex(catInput)}$`, 'i') }];
-                if (filter.$or) { // search already present
-                    const searchOr = filter.$or;
-                    delete filter.$or;
-                    filter.$and = [{ $or: searchOr }, { $or: catOr }];
-                } else {
-                    filter.$or = catOr;
-                }
+                const cat = await Category.findOne({ name: new RegExp('^' + escapeRegex(catInput) + '$', 'i') });
+                if (cat) and.push({ $or: [{ categoryRef: cat._id }, { category: new RegExp('^' + escapeRegex(cat.name) + '$', 'i') }] });
+                else and.push({ category: new RegExp('^' + escapeRegex(catInput) + '$', 'i') });
             }
         }
 
         if (minPrice !== undefined || maxPrice !== undefined) {
-            filter.price = {};
+            const price = {};
             if (minPrice !== undefined && minPrice !== '') {
                 const n = Number(minPrice); if (Number.isNaN(n) || n < 0) return res.status(400).json({ success: false, message: 'Invalid minPrice' });
-                filter.price.$gte = n;
+                price.$gte = n;
             }
             if (maxPrice !== undefined && maxPrice !== '') {
                 const n = Number(maxPrice); if (Number.isNaN(n) || n < 0) return res.status(400).json({ success: false, message: 'Invalid maxPrice' });
-                filter.price.$lte = n;
+                price.$lte = n;
             }
-            if (filter.price.$gte !== undefined && filter.price.$lte !== undefined && filter.price.$gte > filter.price.$lte) {
+            if (price.$gte !== undefined && price.$lte !== undefined && price.$gte > price.$lte) {
                 return res.status(400).json({ success: false, message: 'minPrice cannot be greater than maxPrice' });
             }
+            and.push({ price });
         }
 
-        if (inStock === 'true') filter.stock = { $gt: 0 };
-        if (inStock === 'false') filter.stock = { $lte: 0 };
+        if (inStock === 'true') and.push({ stock: { $gt: 0 } });
+        if (inStock === 'false') and.push({ stock: { $lte: 0 } });
+
+        const filter = and.length ? { $and: and } : {};
 
         const sortMap = {
             price_asc: { price: 1, _id: 1 },
@@ -173,16 +157,12 @@ const getRelatedProducts = async (req, res, next) => {
             return res.status(404).json({ success: false, message: 'Product not found' });
         }
         const limit = Math.min(20, Math.max(1, parseInt(req.query.limit || '8', 10)));
-        const filter = {
-            _id: { $ne: base._id },
-            isActive: true,
-        };
+        const filter = { _id: { $ne: base._id }, isActive: true };
         if (base.categoryRef) filter.categoryRef = base.categoryRef;
         else filter.category = base.category;
 
         let related = await Product.find(filter).sort({ popularity: -1, createdAt: -1 }).limit(limit).populate('categoryRef', 'name isActive');
         if (related.length === 0 && base.categoryRef) {
-            // fallback by category name if ref had no matches
             related = await Product.find({ _id: { $ne: base._id }, isActive: true, category: base.category })
                 .sort({ popularity: -1, createdAt: -1 }).limit(limit).populate('categoryRef', 'name isActive');
         }
@@ -193,7 +173,7 @@ const getRelatedProducts = async (req, res, next) => {
 const updateProduct = async (req, res, next) => {
     try {
         const updates = await pickProductPayload(req.body, { partial: true });
-        delete updates.product_code; // immutable identifier
+        delete updates.product_code;
         if (Object.keys(updates).length === 0) {
             return res.status(400).json({ success: false, message: 'No valid fields to update' });
         }
@@ -237,7 +217,7 @@ const toggleProductActive = async (req, res, next) => {
             { new: true, runValidators: true }
         ).populate('categoryRef', 'name isActive');
         if (!product) return res.status(404).json({ success: false, message: 'Product not found' });
-        return res.status(200).json({ success: true, message: `Product ${product.isActive ? 'activated' : 'deactivated'} successfully`, product });
+        return res.status(200).json({ success: true, message: Product ${product.isActive ? 'activated' : 'deactivated'} successfully, product });
     } catch (error) { next(error); }
 };
 
