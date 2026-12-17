@@ -11,7 +11,7 @@ let app;
 let User;
 
 const api = () => request(app);
-const makeUser = (n) => ({ full_name: \`User \${n}\`, email: \`user\${n}@example.com\`, mobile_no: String(7000000000 + n), password: 'Password123' });
+const makeUser = (n) => ({ full_name: `User ${n}`, email: `user${n}@example.com`, mobile_no: String(7000000000 + n), password: 'Password123' });
 
 async function register(payload) { return api().post('/user/register').send(payload); }
 async function login(email, password) { return api().post('/user/login').send({ email, password }); }
@@ -105,25 +105,25 @@ test('JWT: missing/malformed/invalid signature/expired/tokenVersion invalidation
   assert.equal(malformed.status, 401);
 
   const badSig = jwt.sign({ id: user._id.toString(), role: 'customer', tokenVersion: user.tokenVersion || 0 }, 'wrong-secret', { expiresIn: '1h' });
-  const invalidSig = await api().get('/user/me').set('Authorization', \`Bearer \${badSig}\`);
+  const invalidSig = await api().get('/user/me').set('Authorization', `Bearer ${badSig}`);
   assert.equal(invalidSig.status, 401);
 
   const expired = jwt.sign({ id: user._id.toString(), role: 'customer', tokenVersion: user.tokenVersion || 0 }, process.env.JWT_SECRET, { expiresIn: -10 });
-  const expiredRes = await api().get('/user/me').set('Authorization', \`Bearer \${expired}\`);
+  const expiredRes = await api().get('/user/me').set('Authorization', `Bearer ${expired}`);
   assert.equal(expiredRes.status, 401);
 
   // logout invalidates token (tokenVersion bump)
-  const logout = await api().post('/user/logout').set('Authorization', \`Bearer \${token}\`);
+  const logout = await api().post('/user/logout').set('Authorization', `Bearer ${token}`);
   assert.equal(logout.status, 200);
-  const afterLogout = await api().get('/user/me').set('Authorization', \`Bearer \${token}\`);
+  const afterLogout = await api().get('/user/me').set('Authorization', `Bearer ${token}`);
   assert.equal(afterLogout.status, 401);
 
   // password change invalidates old token
   const l2 = await login(creds.email, creds.password);
   const token2 = l2.body.token;
-  const upd = await api().put(\`/user/\${user._id}\`).set('Authorization', \`Bearer \${token2}\`).send({ password: 'NewPassword123' });
+  const upd = await api().put(`/user/${user._id}`).set('Authorization', `Bearer ${token2}`).send({ password: 'NewPassword123' });
   assert.equal(upd.status, 200);
-  const oldAfterPw = await api().get('/user/me').set('Authorization', \`Bearer \${token2}\`);
+  const oldAfterPw = await api().get('/user/me').set('Authorization', `Bearer ${token2}`);
   assert.equal(oldAfterPw.status, 401);
   const relogin = await login(creds.email, 'NewPassword123');
   assert.equal(relogin.status, 200);
@@ -134,23 +134,23 @@ test('AUTHORIZATION: customer/admin access controls and protected routes', async
   const admin = await registerAndLogin(30, 'admin');
   const customer = await registerAndLogin(31, 'customer');
 
-  const custMe = await api().get('/user/me').set('Authorization', \`Bearer \${customer.token}\`);
+  const custMe = await api().get('/user/me').set('Authorization', `Bearer ${customer.token}`);
   assert.equal(custMe.status, 200);
   assert.equal(custMe.body.user.role, 'customer');
 
-  const custAdminRoute = await api().get('/user').set('Authorization', \`Bearer \${customer.token}\`);
+  const custAdminRoute = await api().get('/user').set('Authorization', `Bearer ${customer.token}`);
   assert.equal(custAdminRoute.status, 403);
 
-  const adminRoute = await api().get('/user').set('Authorization', \`Bearer \${admin.token}\`);
+  const adminRoute = await api().get('/user').set('Authorization', `Bearer ${admin.token}`);
   assert.equal(adminRoute.status, 200);
   assert.ok(Array.isArray(adminRoute.body.users));
 
   // customer cannot access another user's profile
-  const otherProfile = await api().get(\`/user/\${admin.user._id}\`).set('Authorization', \`Bearer \${customer.token}\`);
+  const otherProfile = await api().get(`/user/${admin.user._id}`).set('Authorization', `Bearer ${customer.token}`);
   assert.equal(otherProfile.status, 403);
 
   // admin can access other user's profile
-  const adminView = await api().get(\`/user/\${customer.user._id}\`).set('Authorization', \`Bearer \${admin.token}\`);
+  const adminView = await api().get(`/user/${customer.user._id}`).set('Authorization', `Bearer ${admin.token}`);
   assert.equal(adminView.status, 200);
 
   // missing auth
@@ -158,9 +158,9 @@ test('AUTHORIZATION: customer/admin access controls and protected routes', async
   assert.equal(noAuth.status, 401);
 
   // mass-assignment on update blocked
-  const mass = await api().put(\`/user/\${customer.user._id}\`).set('Authorization', \`Bearer \${customer.token}\`).send({ role: 'admin' });
+  const mass = await api().put(`/user/${customer.user._id}`).set('Authorization', `Bearer ${customer.token}`).send({ role: 'admin' });
   assert.equal(mass.status, 400);
-  const mass2 = await api().put(\`/user/\${customer.user._id}\`).set('Authorization', \`Bearer \${customer.token}\`).send({ tokenVersion: 99 });
+  const mass2 = await api().put(`/user/${customer.user._id}`).set('Authorization', `Bearer ${customer.token}`).send({ tokenVersion: 99 });
   assert.equal(mass2.status, 400);
 });
 
