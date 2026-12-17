@@ -205,7 +205,7 @@ const cancelOrder = async (req, res, next) => {
             // Restore inventory only for orders that deducted stock and not yet restored
             if (!order.inventoryRestored && ['Pending', 'Confirmed'].includes(order.status) && order.paymentStatus !== 'Paid') {
                 for (const item of order.items) {
-                    const r = await Product.findByIdAndUpdate(item.product, { $inc: { stock: item.quantity } }, { new: true, session });
+                    const r = await Product.findByIdAndUpdate(item.product, { $inc: { stock: item.quantity } }, { returnDocument: 'after', session });
                     if (!r) { const e = new Error(`Product not found for inventory restore: ${item.product_code}`); e.statusCode = 500; throw e; }
                 }
                 order.inventoryRestored = true;
@@ -213,7 +213,7 @@ const cancelOrder = async (req, res, next) => {
                 // Admin cancelling a paid order: restore inventory but mark refund pending (no gateway)
                 if (!order.inventoryRestored) {
                     for (const item of order.items) {
-                        const r = await Product.findByIdAndUpdate(item.product, { $inc: { stock: item.quantity } }, { new: true, session });
+                        const r = await Product.findByIdAndUpdate(item.product, { $inc: { stock: item.quantity } }, { returnDocument: 'after', session });
                         if (!r) { const e = new Error(`Product not found for inventory restore: ${item.product_code}`); e.statusCode = 500; throw e; }
                     }
                     order.inventoryRestored = true;
