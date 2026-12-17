@@ -83,7 +83,7 @@ const createOrder = async (req, res, next) => {
                 const updated = await Product.findOneAndUpdate(
                     { _id: item.product, isActive: { $ne: false }, stock: { $gte: item.quantity } },
                     { $inc: { stock: -item.quantity } },
-                    { new: true, session }
+                    { returnDocument: 'after', session }
                 );
                 if (!updated) {
                     const fresh = await Product.findById(item.product).session(session);
