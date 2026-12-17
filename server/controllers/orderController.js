@@ -71,6 +71,15 @@ const createOrder = async (req, res, next) => {
         await session.withTransaction(async () => {
             const cart = await Cart.findOne({ user: userId }).session(session);
             if (!cart || !Array.isArray(cart.items) || cart.items.length === 0) {
+                if (idempotencyKey) {
+                    const existingInTx = await Order.findOne({ user: userId, idempotencyKey }).session(session);
+                    if (existingInTx) {
+                        const err = new Error('IDEMPOTENT_REPLAY');
+                        err.statusCode = 200;
+                        err.orderId = existingInTx._id;
+                        throw err;
+                    }
+                }
                 const err = new Error('Cart is empty');
                 err.statusCode = 400;
                 throw err;
@@ -117,6 +126,10 @@ const createOrder = async (req, res, next) => {
 
         return res.status(201).json({ success: true, message: 'Order created successfully', order: populated });
     } catch (error) {
+        if (error && error.message === 'IDEMPOTENT_REPLAY' && error.orderId) {
+            const existing = await Order.findById(error.orderId).populate('user', 'full_name email').populate('items.product', 'product_code name price');
+            if (existing) return res.status(200).json({ success: true, message: 'Order already created (idempotent replay)', order: existing });
+        }
         if (error && error.code === 11000 && (error.keyPattern?.idempotencyKey || error.keyValue?.idempotencyKey)) {
             try {
                 const existing = await Order.findOne({ user: req.user._id, idempotencyKey: req.body.idempotencyKey || req.headers['idempotency-key'] });
