@@ -1,6 +1,11 @@
-﻿const User = require('../models/userModel');
+﻿const mongoose = require('mongoose');
+const User = require('../models/userModel');
+const Cart = require('../models/cartModel');
+const Wishlist = require('../models/wishlistModel');
+const Order = require('../models/orderModel');
 const bcrypt = require('bcrypt');
 const { signToken, sanitizeUser, pick } = require('../utils/auth');
+const { assertTransactionsSupported } = require('../middleware/DB');
 
 const REGISTER_FIELDS = ['full_name', 'email', 'mobile_no', 'password', 'aadhar_number', 'address'];
 const SELF_UPDATE_FIELDS = ['full_name', 'email', 'mobile_no', 'password', 'address', 'aadhar_number'];
@@ -42,6 +47,9 @@ const loginUser = async (req, res, next) => {
 
         if (existingUser.isActive === 'Banned') {
             return res.status(403).json({ success: false, message: 'Account is banned' });
+        }
+        if (existingUser.isActive === 'InActive') {
+            return res.status(403).json({ success: false, message: 'Account is inactive' });
         }
 
         const isMatch = await bcrypt.compare(password, existingUser.password);
@@ -139,6 +147,7 @@ const updateUser = async (req, res, next) => {
 };
 
 const deleteUser = async (req, res, next) => {
+    const session = await mongoose.startSession();
     try {
         const { id } = req.params;
         const isSelf = req.user._id.toString() === id;
@@ -147,13 +156,54 @@ const deleteUser = async (req, res, next) => {
             return res.status(403).json({ success: false, message: 'Access denied' });
         }
 
-        const deletedUser = await User.findByIdAndDelete(id);
-        if (!deletedUser) {
-            return res.status(404).json({ success: false, message: 'User not found' });
-        }
-        return res.status(200).json({ success: true, message: 'User deleted successfully' });
+        await assertTransactionsSupported();
+
+        let result;
+        await session.withTransaction(async () => {
+            const user = await User.findById(id).session(session);
+            if (!user) { const e = new Error('User not found'); e.statusCode = 404; throw e; }
+
+            const activeOrder = await Order.findOne({
+                user: id,
+                status: { $in: ['Pending', 'Confirmed', 'Shipped'] }
+            }).session(session).select('_id status');
+            if (activeOrder) {
+                const e = new Error('Cannot delete account with active orders. Cancel or complete orders first.');
+                e.statusCode = 409;
+                throw e;
+            }
+
+            const hasAnyOrder = await Order.exists({ user: id }).session(session);
+            await Cart.deleteOne({ user: id }).session(session);
+            await Wishlist.deleteOne({ user: id }).session(session);
+
+            if (hasAnyOrder) {
+                const anon = `deleted+${user._id.toString()}@deleted.cartly.local`;
+                user.full_name = 'Deleted User';
+                user.email = anon;
+                user.mobile_no = `deleted_${user._id.toString()}`;
+                user.password = await bcrypt.hash(`deleted-${user._id.toString()}-${Date.now()}`, 10);
+                user.isActive = 'InActive';
+                user.tokenVersion = (user.tokenVersion || 0) + 1;
+                user.address = undefined;
+                user.aadhar_number = undefined;
+                user.aadhar_kyc_status = false;
+                await user.save({ session });
+                result = { softDeleted: true };
+            } else {
+                await User.deleteOne({ _id: id }).session(session);
+                result = { softDeleted: false };
+            }
+        });
+
+        return res.status(200).json({
+            success: true,
+            message: result.softDeleted ? 'User account deactivated and personal data removed; order history preserved' : 'User deleted successfully'
+        });
     } catch (error) {
         next(error);
+    } finally {
+        session.endSession();
     }
 };
 
