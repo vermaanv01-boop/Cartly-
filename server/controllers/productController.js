@@ -37,8 +37,10 @@ const pickProductPayload = async (body, { partial = false } = {}) => {
         const cat = await resolveCategoryInput(out.category, { required: !partial, createIfMissing: !partial });
         if (cat) {
             if (cat.isActive === false) { const e = new Error('Category is inactive'); e.statusCode = 400; throw e; }
+            // For partial updates, disallow assigning a completely unknown category name (legacy fallback has no _id but isActive true)
+            if (partial && cat.legacy) { const e = new Error('Category not found'); e.statusCode = 400; throw e; }
             out.category = cat.name;
-            out.categoryRef = cat._id;
+            out.categoryRef = cat._id || null;
         }
     }
 
