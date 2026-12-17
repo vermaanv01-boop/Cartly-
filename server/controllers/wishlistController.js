@@ -23,9 +23,12 @@ const getWishlist = async (req, res, next) => {
             return res.status(200).json({ success: true, wishlist: { user: req.user._id, products: [] } });
         }
         wishlist = await populateWishlist(wishlist);
-        // Optionally hide inactive products from non-admin view (owner is non-admin context here)
-        const products = (wishlist.products || []).filter((p) => p && p.isActive !== false);
-        return res.status(200).json({ success: true, wishlist: { _id: wishlist._id, user: wishlist.user, products, createdAt: wishlist.createdAt, updatedAt: wishlist.updatedAt } });
+        // Hide inactive/missing products; persist cleanup of stale refs.
+        const valid = (wishlist.products || []).filter((p) => p && p.isActive !== false);
+        if (valid.length !== (wishlist.products || []).length) {
+            await Wishlist.updateOne({ _id: wishlist._id }, { $set: { products: valid.map((p) => p._id) } });
+        }
+        return res.status(200).json({ success: true, wishlist: { _id: wishlist._id, user: wishlist.user, products: valid, createdAt: wishlist.createdAt, updatedAt: wishlist.updatedAt } });
     } catch (error) { next(error); }
 };
 
