@@ -132,7 +132,7 @@ const updateUser = async (req, res, next) => {
         }
 
         const updatedUser = await User.findByIdAndUpdate(id, updates, {
-            new: true,
+            returnDocument: 'after',
             runValidators: true
         }).select('-password -__v');
 

@@ -190,7 +190,7 @@ const updateProduct = async (req, res, next) => {
         const updatedProduct = await Product.findOneAndUpdate(
             { product_code: req.params.product_code },
             updates,
-            { new: true, runValidators: true }
+            { returnDocument: 'after', runValidators: true }
         ).populate('categoryRef', 'name isActive');
 
         if (!updatedProduct) return res.status(404).json({ success: false, message: 'Product not found' });
@@ -223,7 +223,7 @@ const toggleProductActive = async (req, res, next) => {
         const product = await Product.findOneAndUpdate(
             { product_code: req.params.product_code },
             { $set: { isActive: req.body.isActive } },
-            { new: true, runValidators: true }
+            { returnDocument: 'after', runValidators: true }
         ).populate('categoryRef', 'name isActive');
         if (!product) return res.status(404).json({ success: false, message: 'Product not found' });
         return res.status(200).json({ success: true, message: `Product ${product.isActive ? 'activated' : 'deactivated'} successfully`, product });

@@ -58,7 +58,7 @@ const updateCategory = async (req, res, next) => {
         const existing = await Category.findById(id);
         if (!existing) return res.status(404).json({ success: false, message: 'Category not found' });
 
-        const category = await Category.findByIdAndUpdate(id, updates, { new: true, runValidators: true });
+        const category = await Category.findByIdAndUpdate(id, updates, { returnDocument: 'after', runValidators: true });
         // Keep legacy string category in sync for existing products
         if (updates.name && existing.name !== updates.name) {
             await Product.updateMany({ $or: [{ categoryRef: id }, { category: existing.name }] }, { $set: { category: updates.name, categoryRef: id } });
