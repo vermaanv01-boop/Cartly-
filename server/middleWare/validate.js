@@ -1,5 +1,5 @@
 ﻿const mongoose = require('mongoose');
-const { body, param, validationResult } = require('express-validator');
+const { body, param, query, validationResult } = require('express-validator');
 
 const handleValidation = (req, res, next) => {
     const errors = validationResult(req);
@@ -72,7 +72,12 @@ const productCreateRules = [
     body('description').trim().notEmpty().withMessage('description is required').isLength({ max: 2000 }),
     body('stock').isInt({ min: 0 }).withMessage('stock must be >= 0'),
     body('category').trim().notEmpty().withMessage('category is required').isLength({ max: 100 }),
+    body('images').optional().isArray({ max: 10 }).withMessage('images must be an array (max 10)'),
+    body('images.*').optional().isString().isLength({ max: 500 }),
     body('isActive').optional().isBoolean(),
+    body('popularity').not().exists().withMessage('popularity cannot be set by client'),
+    body('averageRating').not().exists().withMessage('averageRating cannot be set by client'),
+    body('reviewCount').not().exists().withMessage('reviewCount cannot be set by client'),
     handleValidation
 ];
 
@@ -84,11 +89,66 @@ const productUpdateRules = [
     body('description').optional().trim().notEmpty().isLength({ max: 2000 }),
     body('stock').optional().isInt({ min: 0 }).withMessage('stock must be >= 0'),
     body('category').optional().trim().notEmpty().isLength({ max: 100 }),
+    body('images').optional().isArray({ max: 10 }).withMessage('images must be an array (max 10)'),
+    body('images.*').optional().isString().isLength({ max: 500 }),
     body('isActive').optional().isBoolean(),
+    body('popularity').not().exists().withMessage('popularity cannot be set by client'),
+    body('averageRating').not().exists().withMessage('averageRating cannot be set by client'),
+    body('reviewCount').not().exists().withMessage('reviewCount cannot be set by client'),
     handleValidation
 ];
 
 const productCodeParamRules = [param('product_code').trim().notEmpty().withMessage('product_code is required'), handleValidation];
+
+const productListQueryRules = [
+    query('page').optional().isInt({ min: 1, max: 10000 }).withMessage('page must be a positive integer'),
+    query('limit').optional().isInt({ min: 1, max: 100 }).withMessage('limit must be between 1 and 100'),
+    query('search').optional().isString().isLength({ max: 100 }),
+    query('category').optional().isString().isLength({ max: 100 }),
+    query('minPrice').optional().isFloat({ min: 0 }).withMessage('minPrice must be >= 0'),
+    query('maxPrice').optional().isFloat({ min: 0 }).withMessage('maxPrice must be >= 0'),
+    query('inStock').optional().isBoolean().withMessage('inStock must be boolean'),
+    query('sort').optional().isIn(['price_asc', 'price_desc', 'newest', 'oldest', 'popularity', 'rating', 'name_asc', 'name_desc']).withMessage('Invalid sort'),
+    query('includeInactive').optional().isBoolean().withMessage('includeInactive must be boolean'),
+    handleValidation
+];
+
+const productActiveRules = [
+    param('product_code').trim().notEmpty().withMessage('product_code is required'),
+    body('isActive').isBoolean().withMessage('isActive must be boolean'),
+    handleValidation
+];
+
+const categoryCreateRules = [
+    body('name').trim().notEmpty().withMessage('name is required').isLength({ max: 100 }),
+    body('description').optional().isString().isLength({ max: 500 }),
+    body('isActive').optional().isBoolean(),
+    handleValidation
+];
+
+const categoryUpdateRules = [
+    objectIdParam('id'),
+    body('name').optional().trim().notEmpty().isLength({ max: 100 }),
+    body('description').optional().isString().isLength({ max: 500 }),
+    body('isActive').optional().isBoolean(),
+    handleValidation
+];
+
+const categoryIdParamRules = [objectIdParam('id'), handleValidation];
+
+const wishlistAddRules = [
+    body('productId').optional().custom(isObjectId).withMessage('Invalid productId'),
+    body('product_code').optional().trim().notEmpty().isLength({ max: 50 }),
+    body().custom((_, { req }) => {
+        if (!req.body.productId && !req.body.product_code) throw new Error('productId or product_code is required');
+        return true;
+    }),
+    body('user').not().exists().withMessage('user must not be provided'),
+    body('userID').not().exists().withMessage('userID must not be provided'),
+    handleValidation
+];
+
+const wishlistProductParamRules = [param('productId').custom(isObjectId).withMessage('Invalid productId'), handleValidation];
 
 const cartAddRules = [
     body('product_code').trim().notEmpty().withMessage('product_code is required'),
@@ -167,6 +227,13 @@ module.exports = {
     productCreateRules,
     productUpdateRules,
     productCodeParamRules,
+    productListQueryRules,
+    productActiveRules,
+    categoryCreateRules,
+    categoryUpdateRules,
+    categoryIdParamRules,
+    wishlistAddRules,
+    wishlistProductParamRules,
     cartAddRules,
     cartUpdateRules,
     cartRemoveRules,
