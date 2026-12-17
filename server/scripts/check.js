@@ -23,12 +23,12 @@ for (const f of files) {
 const mixed = [];
 for (const f of files) {
   const s = fs.readFileSync(f, 'utf8');
-  if (s.includes('middleWare')) mixed.push(path.relative(root, f));
+  if (s.includes('middle' + 'Ware')) mixed.push(path.relative(root, f));
 }
 if (mixed.length) {
-  console.error('Found forbidden middleWare casing references:');
+  console.error('Found forbidden middleware casing references:');
   mixed.forEach(m => console.error(' - ' + m));
   bad++;
 }
 if (bad) process.exit(1);
-console.log(`OK: ${files.length} JS files syntax-checked; no middleWare casing refs`);
+console.log(`OK: ${files.length} JS files syntax-checked; no forbidden middleware casing refs`);
