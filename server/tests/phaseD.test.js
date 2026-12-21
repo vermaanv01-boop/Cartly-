@@ -251,6 +251,17 @@ test('setup: start replica set, configure mock Razorpay, connect app', async () 
   await resetDb();
 });
 
+test('CORS: preflight allows browser idempotency requests', async () => {
+  const response = await api()
+    .options('/payment/create')
+    .set('Origin', 'http://localhost:5173')
+    .set('Access-Control-Request-Method', 'POST')
+    .set('Access-Control-Request-Headers', 'content-type,authorization,idempotency-key');
+
+  assert.equal(response.status, 204);
+  assert.match(String(response.headers['access-control-allow-headers'] || ''), /idempotency-key/i);
+});
+
 test('CREATE: auth, owner-only, server-derived amount, client manipulation and ineligible orders rejected', async () => {
   await resetDb();
   const admin = await registerAndLogin('admin');
