@@ -73,7 +73,7 @@ const createPaymentOrder = async (req, res, next) => {
                     return res.status(200).json({
                         success: true,
                         message: "Payment order already created (idempotent replay)",
-                        ...checkoutResponse(existing, "Payment order already created (idempotent replay)")
+                        ...checkoutResponse(existing)
                     });
                 }
             }
@@ -118,7 +118,7 @@ const createPaymentOrder = async (req, res, next) => {
                     return res.status(200).json({
                         success: true,
                         message: "Payment order already created (idempotent replay)",
-                        ...checkoutResponse(existing, "Payment order already created (idempotent replay)")
+                        ...checkoutResponse(existing)
                     });
                 }
             }
