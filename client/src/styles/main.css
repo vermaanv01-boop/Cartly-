@@ -38,3 +38,62 @@ body {
 .card p {
   color: var(--muted);
 }
+
+.payment-card {
+  margin-top: 20px;
+}
+
+.payment-form {
+  display: grid;
+  gap: 12px;
+}
+
+.payment-form label {
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.payment-form input {
+  padding: 10px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  font: inherit;
+}
+
+.pay-button {
+  border: 0;
+  border-radius: 6px;
+  padding: 10px 16px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.pay-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.status-message {
+  margin-top: 12px;
+  padding: 10px;
+  border-radius: 6px;
+  background: #f3f4f6;
+}
+
+.status-message.info {
+  color: var(--muted);
+}
+
+.status-message.success {
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.status-message.error {
+  background: #fef2f2;
+  color: #991b1b;
+}
