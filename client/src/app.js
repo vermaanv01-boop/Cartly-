@@ -13,6 +13,8 @@ const routes = [
   { path: '/', render: renderHomePage },
   { path: '/login', render: (root, location) => renderAuthPage(root, { ...location, mode: 'login' }) },
   { path: '/register', render: (root, location) => renderAuthPage(root, { ...location, mode: 'register' }) },
+  { path: '/products', render: renderProductsPage },
+  { path: '/product/:product_code', render: renderProductPage },
   { path: '/pay', requiresAuth: true, render: renderPaymentPage }
 ];
 
