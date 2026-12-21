@@ -22,6 +22,7 @@ const paymentSchema = new mongoose.Schema(
             default: "none"
         },
         failureReason: { type: String, trim: true, maxlength: 500 },
+        refundFailureReason: { type: String, trim: true, maxlength: 500 },
         attemptKey: { type: String, required: true, trim: true, maxlength: 128 },
         requestIdempotencyKey: { type: String, trim: true, maxlength: 128 },
         receipt: { type: String, trim: true, maxlength: 200 },
