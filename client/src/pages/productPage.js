@@ -40,6 +40,7 @@ export async function renderProductPage(root, { params }) {
 
   try {
     const { product } = await getProductByCode(productCode);
+
     const image = safeImageUrl((product.images || [])[0]);
     const stockClass = product.stock > 0 ? 'success' : 'error';
     const stockText = product.stock > 0 ? `${product.stock} available` : 'Out of stock';
