@@ -218,6 +218,45 @@ const orderCancelRules = [
     handleValidation
 ];
 
+const paymentCreateRules = [
+    body('orderId').custom(isObjectId).withMessage('Invalid orderId'),
+    body('amount').not().exists().withMessage('amount must not be provided by client'),
+    body('currency').not().exists().withMessage('currency must not be provided by client'),
+    body('razorpayOrderId').not().exists().withMessage('razorpayOrderId must not be provided by client'),
+    body('razorpayPaymentId').not().exists().withMessage('razorpayPaymentId must not be provided by client'),
+    body('signature').not().exists().withMessage('signature must not be provided by client'),
+    body('paymentStatus').not().exists().withMessage('paymentStatus must not be provided by client'),
+    body('user').not().exists().withMessage('user must not be provided by client'),
+    body('idempotencyKey').optional().isString().isLength({ max: 128 }),
+    handleValidation
+];
+
+const paymentVerifyRules = [
+    body('orderId').custom(isObjectId).withMessage('Invalid orderId'),
+    body('razorpayOrderId').isString().trim().notEmpty().isLength({ max: 100 }).withMessage('Invalid razorpayOrderId'),
+    body('razorpayPaymentId').isString().trim().notEmpty().isLength({ max: 100 }).withMessage('Invalid razorpayPaymentId'),
+    body('signature').isString().trim().notEmpty().isLength({ max: 128 }).withMessage('Invalid signature'),
+    body('amount').not().exists().withMessage('amount must not be provided by client'),
+    body('currency').not().exists().withMessage('currency must not be provided by client'),
+    body('paymentStatus').not().exists().withMessage('paymentStatus must not be provided by client'),
+    body('status').not().exists().withMessage('status must not be provided by client'),
+    body('user').not().exists().withMessage('user must not be provided by client'),
+    handleValidation
+];
+
+const paymentRefundRules = [
+    body('orderId').custom(isObjectId).withMessage('Invalid orderId'),
+    body('reason').optional().isString().isLength({ max: 300 }),
+    body('amount').not().exists().withMessage('amount must not be provided by client'),
+    body('refundId').not().exists().withMessage('refundId must not be provided by client'),
+    body('paymentId').not().exists().withMessage('paymentId must not be provided by client'),
+    body('paymentStatus').not().exists().withMessage('paymentStatus must not be provided by client'),
+    body('user').not().exists().withMessage('user must not be provided by client'),
+    handleValidation
+];
+
+const paymentOrderIdParamRules = [param('orderId').custom(isObjectId).withMessage('Invalid orderId'), handleValidation];
+
 module.exports = {
     handleValidation,
     registerRules,
