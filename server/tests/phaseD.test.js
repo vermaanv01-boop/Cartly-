@@ -698,7 +698,7 @@ test('PHASE D.1 CANCELLATION: orders with payment records cannot be deleted', as
   const checkout = await createCheckout(buyer.token, order._id);
   assert.equal(checkout.status, 201);
   assert.equal((await api().post(`/order/${order._id}/cancel`).set('Authorization', `Bearer ${buyer.token}`).send({})).status, 200);
-  const deleted = await api().delete(`/order/${order._id}/delete`).set('Authorization', `Bearer ${admin.token}`);
+  const deleted = await api().delete(`/order/delete/${order._id}`).set('Authorization', `Bearer ${admin.token}`);
   assert.equal(deleted.status, 409);
   assert.equal(await Payment.countDocuments({ order: order._id }), 1);
   assert.ok(await Order.findById(order._id));
