@@ -5,6 +5,8 @@ import { renderAuthPage } from './pages/authPage.js';
 import { renderHomePage } from './pages/homePage.js';
 import { renderNotFoundPage } from './pages/notFoundPage.js';
 import { renderPaymentPage } from './pages/paymentPage.js';
+import { renderProductPage } from './pages/productPage.js';
+import { renderProductsPage } from './pages/productsPage.js';
 import { createRouter } from './router.js';
 
 const routes = [
