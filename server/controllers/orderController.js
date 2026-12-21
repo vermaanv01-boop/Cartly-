@@ -340,7 +340,12 @@ const deleteOrder = async (req, res, next) => {
         if (order.status !== 'Cancelled') {
             return res.status(400).json({ success: false, message: 'Only cancelled orders can be deleted' });
         }
+        const paymentCount = await Payment.countDocuments({ order: order._id });
+        if (paymentCount > 0) {
+            throw new AppError('Orders with payment history cannot be deleted', 409);
+        }
         await order.deleteOne();
+
         return res.status(200).json({ success: true, message: 'Order deleted successfully' });
     } catch (error) {
         next(error);
