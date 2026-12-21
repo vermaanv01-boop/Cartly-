@@ -1,16 +1,45 @@
-import { createPaymentPanel } from './components/paymentPanel.js';
-import { TOKEN_STORAGE_KEY } from './config.js';
+import { createHeader } from './components/header.js';
+import { getCurrentUser } from './services/auth.js';
+import { clearSession, getToken, setUser } from './session.js';
+import { renderAuthPage } from './pages/authPage.js';
+import { renderHomePage } from './pages/homePage.js';
+import { renderNotFoundPage } from './pages/notFoundPage.js';
+import { renderPaymentPage } from './pages/paymentPage.js';
+import { createRouter } from './router.js';
 
-document.addEventListener('DOMContentLoaded', () => {
-  const app = document.getElementById('app');
-  if (app) {
-    app.dataset.ready = 'true';
-  }
+const routes = [
+  { path: '/', render: renderHomePage },
+  { path: '/login', render: (root, location) => renderAuthPage(root, { ...location, mode: 'login' }) },
+  { path: '/register', render: (root, location) => renderAuthPage(root, { ...location, mode: 'register' }) },
+  { path: '/pay', requiresAuth: true, render: renderPaymentPage }
+];
 
-  const paymentRoot = document.getElementById('payment-panel');
-  if (paymentRoot) {
-    createPaymentPanel(paymentRoot, {
-      token: localStorage.getItem(TOKEN_STORAGE_KEY) || window.CARTLY_AUTH_TOKEN || ''
-    });
+const hydrateSession = async () => {
+  if (!getToken()) return;
+  try {
+    const result = await getCurrentUser();
+    setUser(result.user);
+  } catch (error) {
+    if (error && error.status === 401) clearSession();
   }
+};
+
+document.addEventListener('DOMContentLoaded', async () => {
+  const headerRoot = document.getElementById('site-header');
+  const outlet = document.getElementById('view');
+
+  const router = createRouter({
+    outlet,
+    routes,
+    fallback: renderNotFoundPage,
+    afterRender: () => {
+      if (globalThis.window && window.scrollTo) window.scrollTo(0, 0);
+    }
+  });
+
+  if (headerRoot) createHeader(headerRoot, { navigate: router.navigate });
+
+  outlet.dataset.ready = 'true';
+  await hydrateSession();
+  router.render();
 });
