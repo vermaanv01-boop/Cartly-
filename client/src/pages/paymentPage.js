@@ -1,7 +1,7 @@
 import { createPaymentPanel } from '../components/paymentPanel.js';
 import { getToken } from '../session.js';
 
-export function renderPaymentPage(root, { params = {}, navigate } = {}) {
+export function renderPaymentPage(root, { params = {} } = {}) {
   root.innerHTML = `
     <section class="card payment-card">
       <h1>Pay for an order</h1>
