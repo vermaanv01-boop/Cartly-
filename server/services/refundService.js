@@ -96,32 +96,31 @@ const applyGatewayResult = ({ paymentId, gatewayRefund = null, error = null }) =
         ? (gatewayStatus === "failed" ? "Gateway reported refund failure" : null)
         : String((error && error.message) || "Refund gateway request failed").slice(0, 500);
 
-    const updated = await Payment.findOneAndUpdate(
-        {
-            _id: payment._id,
-            refundStatus: "reserved",
-            refundRequestId: payment.refundRequestId
+    const update = {
+        $set: {
+            refundStatus: finalStatus,
+            refundId: gatewayRefund && gatewayRefund.id ? gatewayRefund.id : payment.refundId,
+            refundGatewayStatus: gatewayStatus,
+            refundFailureReason: failureReason,
+            ...(gatewayStatus === "processed" ? { refundedAt: now } : {})
         },
-        {
-            $set: {
-                refundStatus: finalStatus,
-                refundId: gatewayRefund && gatewayRefund.id ? gatewayRefund.id : payment.refundId,
-                refundGatewayStatus: gatewayStatus,
-                refundFailureReason: failureReason,
-                ...(gatewayStatus === "processed" ? { refundedAt: now } : {})
-            },
-            $push: {
-                refundAttempts: {
-                    requestId: payment.refundRequestId,
-                    idempotencyKey: payment.refundIdempotencyKey,
-                    state: gatewayStatus,
-                    gatewayRefundId: gatewayRefund && gatewayRefund.id ? gatewayRefund.id : undefined,
-                    error: failureReason || undefined,
-                    createdAt: now,
-                    updatedAt: now
-                }
+        $push: {
+            refundAttempts: {
+                requestId: payment.refundRequestId,
+                idempotencyKey: payment.refundIdempotencyKey,
+                state: gatewayStatus,
+                gatewayRefundId: gatewayRefund && gatewayRefund.id ? gatewayRefund.id : undefined,
+                error: failureReason || undefined,
+                createdAt: now,
+                updatedAt: now
             }
-        },
+        }
+    };
+    if (finalStatus === "failed") update.$unset = { refundLock: "" };
+
+    const updated = await Payment.findOneAndUpdate(
+        { _id: payment._id, refundStatus: "reserved", refundRequestId: payment.refundRequestId },
+        update,
         { returnDocument: "after", session }
     );
     if (!updated) return { payment, conflict: true };

@@ -281,6 +281,7 @@ const markRefundFailed = async ({ refundId, razorpayPaymentId, razorpayOrderId, 
                 }
             };
             if (eventId) update.$addToSet = { webhookEventIds: eventId };
+            update.$unset = { refundLock: "" };
 
             const updated = await Payment.findOneAndUpdate(
                 { _id: payment._id, refundStatus: "pending" },
