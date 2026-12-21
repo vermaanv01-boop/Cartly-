@@ -278,6 +278,10 @@ module.exports = {
     cartRemoveRules,
     orderCreateRules,
     orderUpdateRules,
-    orderCancelRules
+    orderCancelRules,
+    paymentCreateRules,
+    paymentVerifyRules,
+    paymentRefundRules,
+    paymentOrderIdParamRules
 };
 
