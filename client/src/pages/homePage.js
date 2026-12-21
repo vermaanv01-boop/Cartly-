@@ -9,9 +9,10 @@ export function renderHomePage(root) {
       <h1>${isAuthenticated ? `Welcome back, ${escapeHtml(user?.full_name || 'shopper')}` : 'Shop with Cartly'}</h1>
       <p class="muted">Browse products, manage your cart and wishlist, place orders and pay securely with Razorpay Test Mode.</p>
       <div class="actions">
+        <a class="button" href="#/products">Browse products</a>
         ${isAuthenticated
-          ? '<a class="button" href="#/pay">Pay for an order</a>'
-          : '<a class="button" href="#/register">Create account</a><a class="button secondary" href="#/login">Sign in</a>'}
+          ? '<a class="button secondary" href="#/pay">Pay for an order</a>'
+          : '<a class="button secondary" href="#/register">Create account</a><a class="button secondary" href="#/login">Sign in</a>'}
       </div>
     </section>
     <section class="card">
