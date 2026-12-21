@@ -1,7 +1,8 @@
-const API_BASE_URL = 'http://localhost:3002';
+import { API_BASE_URL } from './config.js';
 
 export async function apiRequest(path, options = {}) {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const suffix = String(path).startsWith('/') ? String(path) : `/${String(path)}`;
+  const response = await fetch(`${API_BASE_URL}${suffix}`, {
     ...options,
     headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }
   });
