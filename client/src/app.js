@@ -8,6 +8,7 @@ import { renderNotFoundPage } from './pages/notFoundPage.js';
 import { renderPaymentPage } from './pages/paymentPage.js';
 import { renderProductPage } from './pages/productPage.js';
 import { renderProductsPage } from './pages/productsPage.js';
+import { renderWishlistPage } from './pages/wishlistPage.js';
 import { createRouter } from './router.js';
 
 const routes = [
