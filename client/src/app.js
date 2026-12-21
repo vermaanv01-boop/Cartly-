@@ -2,6 +2,7 @@ import { createHeader } from './components/header.js';
 import { getCurrentUser } from './services/auth.js';
 import { clearSession, getToken, setUser } from './session.js';
 import { renderAuthPage } from './pages/authPage.js';
+import { renderCartPage } from './pages/cartPage.js';
 import { renderHomePage } from './pages/homePage.js';
 import { renderNotFoundPage } from './pages/notFoundPage.js';
 import { renderPaymentPage } from './pages/paymentPage.js';
