@@ -39,7 +39,10 @@ paymentSchema.index({ user: 1, createdAt: -1 });
 paymentSchema.index({ razorpayOrderId: 1 }, { unique: true, sparse: true });
 paymentSchema.index({ razorpayPaymentId: 1 }, { unique: true, sparse: true });
 paymentSchema.index({ refundId: 1 }, { unique: true, sparse: true });
-paymentSchema.index({ user: 1, requestIdempotencyKey: 1 }, { unique: true, sparse: true });
+paymentSchema.index(
+    { user: 1, requestIdempotencyKey: 1 },
+    { unique: true, partialFilterExpression: { requestIdempotencyKey: { $type: "string" } } }
+);
 paymentSchema.index({ order: 1, attemptKey: 1 }, { unique: true });
 paymentSchema.index({ order: 1 }, { unique: true, partialFilterExpression: { status: "captured" } });
 

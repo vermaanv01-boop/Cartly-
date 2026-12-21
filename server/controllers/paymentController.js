@@ -93,7 +93,7 @@ const createPaymentOrder = async (req, res, next) => {
             throw new AppError("Payment gateway currency mismatch", 502);
         }
 
-        const payment = await Payment.create({
+        const paymentData = {
             user: req.user._id,
             order: order._id,
             razorpayOrderId: gatewayOrder.id,
@@ -101,9 +101,10 @@ const createPaymentOrder = async (req, res, next) => {
             currency: "INR",
             status: "created",
             attemptKey: idempotencyKey || crypto.randomUUID(),
-            requestIdempotencyKey: idempotencyKey,
             receipt: `cartly_order_${order._id}`
-        });
+        };
+        if (idempotencyKey) paymentData.requestIdempotencyKey = idempotencyKey;
+        const payment = await Payment.create(paymentData);
 
         return res.status(201).json({
             success: true,
@@ -112,7 +113,6 @@ const createPaymentOrder = async (req, res, next) => {
         });
     } catch (error) {
         if (error && error.code === 11000) {
-            console.error('DUPLICATE_DEBUG', error.keyValue, error.keyPattern, error.message);
             if (idempotencyKey) {
                 const existing = await Payment.findOne({ user: req.user._id, requestIdempotencyKey: idempotencyKey });
                 if (existing && existing.razorpayOrderId) {
