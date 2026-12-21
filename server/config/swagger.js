@@ -89,7 +89,49 @@ swaggerSpec.paths = {
   '/order/{id}': { get: { tags: ['Orders'], summary: 'Get order (owner/admin)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'OK' }, 403: err('Forbidden') } } },
   '/order/{id}/cancel': { post: { tags: ['Orders'], summary: 'Cancel eligible order (restores stock when applicable)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'OK' } } } },
   '/order/update/{id}': { put: { tags: ['Orders'], summary: 'Update order status (admin; customer cancel only)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'OK' } } } },
-  '/order/delete/{id}': { delete: { tags: ['Orders'], summary: 'Delete cancelled order (admin only)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'OK' } } } }
+  '/order/delete/{id}': { delete: { tags: ['Orders'], summary: 'Delete cancelled order (admin only)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'OK' } } } },
+
+  '/payment/create': {
+    post: {
+      tags: ['Payments'], summary: 'Create a Razorpay order for a Cartly order (owner only)', security: [{ bearerAuth: [] }],
+      description: 'Amount and currency are always derived from the database order. Client-supplied amount/currency/payment status are rejected.',
+      parameters: [{ name: 'Idempotency-Key', in: 'header', required: false, schema: { type: 'string', maxLength: 128 } }],
+      requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['orderId'], properties: { orderId: { type: 'string' } } } } } },
+      responses: { 201: { description: 'Checkout created', content: { 'application/json': { schema: { $ref: '#/components/schemas/PaymentCheckout' } } } }, 200: { description: 'Idempotent replay of an existing checkout', content: { 'application/json': { schema: { $ref: '#/components/schemas/PaymentCheckout' } } } }, 400: { description: 'Validation failed', content: { 'application/json': { schema: { $ref: '#/components/schemas/ValidationErrorResponse' } } } }, 401: err('Authentication required'), 403: err('Not the order owner'), 409: err('Order paid/cancelled or duplicate payment'), 503: err('Payment configuration missing') }
+    }
+  },
+  '/payment/verify': {
+    post: {
+      tags: ['Payments'], summary: 'Verify Razorpay signature and captured payment status (owner only)', security: [{ bearerAuth: [] }],
+      description: 'Uses constant-time HMAC SHA256 verification and fetches the payment from Razorpay before marking the order Paid.',
+      requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['orderId', 'razorpayOrderId', 'razorpayPaymentId', 'signature'], properties: { orderId: { type: 'string' }, razorpayOrderId: { type: 'string' }, razorpayPaymentId: { type: 'string' }, signature: { type: 'string' } } } } } },
+      responses: { 200: { description: 'Payment verified', content: { 'application/json': { schema: { $ref: '#/components/schemas/PaymentVerification' } } } }, 400: err('Invalid signature or uncaptured payment'), 401: err('Authentication required'), 403: err('Not the order owner'), 404: err('Payment record not found'), 409: err('Payment ID/amount mismatch or duplicate success'), 503: err('Payment configuration missing') }
+    }
+  },
+  '/payment/webhook': {
+    post: {
+      tags: ['Payments'], summary: 'Razorpay webhook receiver (HMAC signed raw body)',
+      description: 'Raw request body is verified with RAZORPAY_WEBHOOK_SECRET before parsing. Handles payment.captured, payment.failed, refund.failed and refund.processed idempotently by event id.',
+      parameters: [{ name: 'x-razorpay-signature', in: 'header', required: true, schema: { type: 'string' } }],
+      requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: { event: { type: 'string' }, event_id: { type: 'string' }, payload: { type: 'object' } } } } } },
+      responses: { 200: { description: 'Accepted, duplicate or ignored', content: { 'application/json': { schema: { $ref: '#/components/schemas/WebhookAcknowledgement' } } } }, 400: err('Invalid payload'), 401: err('Invalid webhook signature'), 503: err('Webhook configuration missing') }
+    }
+  },
+  '/payment/refund': {
+    post: {
+      tags: ['Payments'], summary: 'Initiate a full refund for a paid order (admin only)', security: [{ bearerAuth: [] }],
+      description: 'Refund amount is derived from the captured payment. Final status is set only by a verified refund.processed webhook.',
+      requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['orderId'], properties: { orderId: { type: 'string' }, reason: { type: 'string', maxLength: 300 } } } } } },
+      responses: { 202: { description: 'Refund initiated (pending)', content: { 'application/json': { schema: { $ref: '#/components/schemas/RefundResult' } } } }, 400: { description: 'Validation failed', content: { 'application/json': { schema: { $ref: '#/components/schemas/ValidationErrorResponse' } } } }, 401: err('Authentication required'), 403: err('Admin only'), 409: err('Order not paid or refund already requested'), 503: err('Payment configuration missing') }
+    }
+  },
+  '/payment/order/{orderId}': {
+    get: {
+      tags: ['Payments'], summary: 'List payment attempts for an order (owner/admin)', security: [{ bearerAuth: [] }],
+      parameters: [{ name: 'orderId', in: 'path', required: true, schema: { type: 'string' } }],
+      responses: { 200: { description: 'Payment status and attempts', content: { 'application/json': { schema: { $ref: '#/components/schemas/PaymentStatusResponse' } } } }, 401: err('Authentication required'), 403: err('Access denied'), 404: err('Order not found') }
+    }
+  }
 };
 
 const swaggerDocs = (app) => {
