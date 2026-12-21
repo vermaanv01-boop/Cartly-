@@ -39,7 +39,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const headerRoot = document.getElementById('site-header');
   const outlet = document.getElementById('view');
 
-  const router = createRouter({
+  router = createRouter({
     outlet,
     routes,
     fallback: renderNotFoundPage,
