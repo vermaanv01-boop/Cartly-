@@ -42,7 +42,10 @@ const orderSchema = new mongoose.Schema(
         cancelledAt: { type: Date },
         cancellationReason: { type: String, trim: true, maxlength: 500 },
         inventoryRestored: { type: Boolean, default: false },
+        cancellationRequested: { type: Boolean, default: false },
+        cancellationRequestedBy: { type: String, trim: true, maxlength: 100 },
         idempotencyKey: { type: String, trim: true, maxlength: 128 }
+
     },
     { timestamps: true }
 );
