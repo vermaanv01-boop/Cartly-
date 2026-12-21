@@ -4,6 +4,7 @@ import { escapeHtml } from '../ui.js';
 
 const links = [
   { path: '/', label: 'Home' },
+  { path: '/products', label: 'Products' },
   { path: '/pay', label: 'Pay' }
 ];
 
