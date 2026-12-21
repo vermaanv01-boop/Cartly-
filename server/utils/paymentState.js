@@ -249,10 +249,13 @@ const applyPendingRefundObservation = ({ razorpayPaymentId, refundId, amount, ev
     if (!payment || !payment.pendingRefundObservation || payment.pendingRefundObservation.reconciled) {
         return { applied: false };
     }
+    const observation = payment.pendingRefundObservation;
+    if (!observation.refundId && !observation.paymentId && !observation.receivedAt) {
+        return { applied: false };
+    }
     if (payment.status !== "captured" || ["processed", "reserved", "pending"].includes(payment.refundStatus)) {
         return { applied: false };
     }
-    const observation = payment.pendingRefundObservation;
     const result = await markRefundProcessed({
         refundId: observation.refundId || refundId,
         razorpayPaymentId: observation.paymentId || razorpayPaymentId,
