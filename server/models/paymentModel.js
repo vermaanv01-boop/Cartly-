@@ -86,8 +86,8 @@ paymentSchema.index({ order: 1 }, { unique: true, partialFilterExpression: { sta
 paymentSchema.index({ refundRequestId: 1 }, { unique: true, sparse: true });
 paymentSchema.index({ refundIdempotencyKey: 1 }, { unique: true, sparse: true });
 paymentSchema.index(
-    { order: 1 },
-    { unique: true, name: "unique_active_refund_per_order", partialFilterExpression: { refundStatus: { $in: ["reserved", "pending", "processed"] } } }
+    { refundLock: 1 },
+    { unique: true, name: "unique_active_refund_lock", partialFilterExpression: { refundLock: { $type: "string" } } }
 );
 
 module.exports = mongoose.model("Payment", paymentSchema);
