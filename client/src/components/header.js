@@ -1,0 +1,65 @@
+import { logoutUser } from '../services/auth.js';
+import { clearSession, getSession, subscribe } from '../session.js';
+import { escapeHtml } from '../ui.js';
+
+const links = [
+  { path: '/', label: 'Home' },
+  { path: '/pay', label: 'Pay' }
+];
+
+export function createHeader(root, { navigate }) {
+  let busy = false;
+  let message = '';
+
+  const render = () => {
+    const session = getSession();
+    const activePath = String(globalThis.location?.hash || '#/').replace(/^#/, '').split('?')[0];
+    const nav = links
+      .map((link) => `<a href="#${link.path}" class="nav-link${activePath === link.path ? ' active' : ''}">${link.label}</a>`)
+      .join('');
+
+    root.innerHTML = `
+      <div class="header-inner">
+        <a class="brand" href="#/">Cartly</a>
+        <nav class="nav" aria-label="Primary">${nav}</nav>
+        <div class="account-area">
+          ${session.isAuthenticated
+            ? `<span class="account-name">${escapeHtml(session.user?.full_name || 'Account')}</span>
+               <button type="button" class="link-button" data-action="logout" ${busy ? 'disabled' : ''}>${busy ? 'Signing out…' : 'Sign out'}</button>`
+            : `<a class="nav-link" href="#/login">Sign in</a>
+               <a class="button small" href="#/register">Create account</a>`}
+        </div>
+      </div>
+      ${message ? `<div class="header-message" role="status">${escapeHtml(message)}</div>` : ''}
+    `;
+
+    const logout = root.querySelector('[data-action="logout"]');
+    if (logout) logout.addEventListener('click', onLogout);
+  };
+
+  const onLogout = async (event) => {
+    event.preventDefault();
+    if (busy) return;
+    busy = true;
+    message = '';
+    render();
+
+    try {
+      await logoutUser();
+      message = 'Signed out.';
+    } catch (error) {
+      message = error && error.message ? error.message : 'Unable to sign out';
+    } finally {
+      clearSession();
+      busy = false;
+      render();
+      navigate('/');
+    }
+  };
+
+  subscribe(render);
+  if (globalThis.window) globalThis.window.addEventListener('hashchange', render);
+  render();
+
+  return { render };
+}
