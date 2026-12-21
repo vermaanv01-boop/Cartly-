@@ -616,7 +616,10 @@ test('PHASE D.1 REFUND: concurrent requests reserve once and only one gateway re
     .set('Authorization', `Bearer ${admin.token}`)
     .send({ orderId: String(order._id) });
   const [first, second] = await Promise.all([sendRefund(), sendRefund()]);
-  console.log('DEBUG_REFUND_RACE', JSON.stringify({ statuses: [first.status, second.status], bodies: [first.body, second.body], payments: await Payment.find({ order: order._id }).lean(), order: await Order.findById(order._id).lean(), refundCalls: gateway.state.calls.refundsCreate }));
+  const beforeImmediate = gateway.state.calls.refundsCreate.length;
+  await new Promise((resolve) => setImmediate(resolve));
+  const afterImmediate = gateway.state.calls.refundsCreate.length;
+  console.log('DEBUG_REFUND_RACE', JSON.stringify({ statuses: [first.status, second.status], bodies: [first.body, second.body], beforeImmediate, afterImmediate, calls: gateway.state.calls.refundsCreate }));
   assert.deepEqual([first.status, second.status].sort((a, b) => a - b), [202, 409], JSON.stringify({ first: first.body, second: second.body }));
   assert.equal(gateway.state.calls.refundsCreate.length, 1);
   const payment = await Payment.findOne({ order: order._id, status: 'captured' });
