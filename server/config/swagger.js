@@ -120,7 +120,7 @@ swaggerSpec.paths = {
   '/payment/refund': {
     post: {
       tags: ['Payments'], summary: 'Initiate a full refund for a paid order (admin only)', security: [{ bearerAuth: [] }],
-      description: 'Refund amount is derived from the captured payment. Final status is set only by a verified refund.processed webhook.',
+      description: 'A refund attempt is reserved atomically before Razorpay is called. The gateway request uses X-Refund-Idempotency with a stable internal request id; final status is confirmed by gateway response or a verified refund.processed webhook.',
       requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['orderId'], properties: { orderId: { type: 'string' }, reason: { type: 'string', maxLength: 300 } } } } } },
       responses: { 202: { description: 'Refund initiated (pending)', content: { 'application/json': { schema: { $ref: '#/components/schemas/RefundResult' } } } }, 400: { description: 'Validation failed', content: { 'application/json': { schema: { $ref: '#/components/schemas/ValidationErrorResponse' } } } }, 401: err('Authentication required'), 403: err('Admin only'), 409: err('Order not paid or refund already requested'), 503: err('Payment configuration missing') }
     }
