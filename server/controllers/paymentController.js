@@ -1,5 +1,4 @@
 const crypto = require("crypto");
-const mongoose = require("mongoose");
 const AppError = require("../utils/AppError");
 const Order = require("../models/orderModel");
 const Payment = require("../models/paymentModel");
