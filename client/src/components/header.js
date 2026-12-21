@@ -16,7 +16,10 @@ export function createHeader(root, { navigate }) {
     const session = getSession();
     const activePath = String(globalThis.location?.hash || '#/').replace(/^#/, '').split('?')[0];
     const nav = links
-      .map((link) => `<a href="#${link.path}" class="nav-link${activePath === link.path ? ' active' : ''}">${link.label}</a>`)
+      .map((link) => {
+        const active = activePath === link.path || (link.path !== '/' && activePath.startsWith(`${link.path}/`));
+        return `<a href="#${link.path}" class="nav-link${active ? ' active' : ''}">${link.label}</a>`;
+      })
       .join('');
 
     root.innerHTML = `
