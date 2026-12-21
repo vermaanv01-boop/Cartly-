@@ -24,15 +24,30 @@ const signatureFor = (orderId, paymentId) => hmac(`${orderId}|${paymentId}`, pro
 const paymentIdFor = (orderId) => orderId.replace('order_rzp_', 'pay_');
 
 function createGateway() {
-  const state = { seq: 0, calls: { ordersCreate: [], paymentsFetch: [], refundsCreate: [] }, responses: new Map() };
+  const state = {
+    seq: 0,
+    calls: { ordersCreate: [], paymentsFetch: [], refundsCreate: [], ordersAll: [], ordersEdit: [] },
+    responses: new Map(),
+    orders: [],
+    refunds: [],
+    failNextOrderCreate: null,
+    refundTimeout: null,
+    nextRefundStatus: 'pending'
+  };
   return {
     state,
     orders: {
       create: async (options) => {
         state.calls.ordersCreate.push(options);
+        if (state.failNextOrderCreate) {
+          const error = state.failNextOrderCreate;
+          state.failNextOrderCreate = null;
+          throw error;
+        }
         state.seq += 1;
         const id = `order_rzp_${state.seq}`;
         const paymentId = `pay_${state.seq}`;
+        state.orders.push({ id, amount: options.amount, currency: options.currency, receipt: options.receipt, status: 'created' });
         state.responses.set(paymentId, {
           id: paymentId,
           status: 'captured',
@@ -41,7 +56,20 @@ function createGateway() {
           currency: options.currency,
           method: 'upi'
         });
-        return { id, amount: options.amount, currency: options.currency };
+        return { id, amount: options.amount, currency: options.currency, receipt: options.receipt };
+      },
+      all: async (options) => {
+        state.calls.ordersAll.push(options);
+        return {
+          entity: 'collection',
+          items: state.orders.filter((order) => !options.receipt || order.receipt === options.receipt)
+        };
+      },
+      edit: async (id, options) => {
+        state.calls.ordersEdit.push({ id, options });
+        const order = state.orders.find((entry) => entry.id === id);
+        if (order) order.notes = options.notes;
+        return { id, notes: options.notes };
       }
     },
     payments: {
@@ -55,8 +83,26 @@ function createGateway() {
         state.calls.refundsCreate.push(options);
         state.seq += 1;
         const payment = state.responses.get(options.payment_id);
-        return { id: `rf_${state.seq}`, status: 'pending', payment_id: options.payment_id, amount: payment ? payment.amount : 0 };
-      }
+        const record = {
+          id: `rf_${state.seq}`,
+          status: state.nextRefundStatus,
+          payment_id: options.payment_id,
+          amount: payment ? payment.amount : 0,
+          receipt: options.receipt,
+          notes: options.notes
+        };
+        state.refunds.push(record);
+        if (state.refundTimeout) {
+          const error = state.refundTimeout;
+          state.refundTimeout = null;
+          throw error;
+        }
+        return record;
+      },
+      all: async (options) => ({
+        entity: 'collection',
+        items: state.refunds.filter((refund) => !options.payment_id || refund.payment_id === options.payment_id)
+      })
     }
   };
 }
