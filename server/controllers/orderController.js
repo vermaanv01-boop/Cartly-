@@ -199,55 +199,77 @@ const cancelOrder = async (req, res, next) => {
     const session = await mongoose.startSession();
     try {
         await assertTransactionsSupported();
-        let updatedOrder;
+        let result;
 
         await session.withTransaction(async () => {
             const order = await Order.findById(req.params.id).session(session);
-            if (!order) { const e = new Error('Order not found'); e.statusCode = 404; throw e; }
-            if (!isOwnerOrAdmin(req, order)) { const e = new Error('Access denied'); e.statusCode = 403; throw e; }
+            if (!order) throw new AppError('Order not found', 404);
+            if (!isOwnerOrAdmin(req, order)) throw new AppError('Access denied', 403);
 
             const isAdmin = req.user.role === 'admin';
             const isCustomer = !isAdmin;
-            if (isCustomer && !isOwner(req, order)) { const e = new Error('Access denied'); e.statusCode = 403; throw e; }
+            if (isCustomer && !isOwner(req, order)) throw new AppError('Access denied', 403);
 
             if (['Shipped', 'Delivered'].includes(order.status)) {
-                const e = new Error(`Cannot cancel an order that is ${order.status.toLowerCase()}`); e.statusCode = 400; throw e;
+                throw new AppError(`Cannot cancel an order that is ${order.status.toLowerCase()}`, 400);
             }
-            if (order.status === 'Cancelled') {
-                const e = new Error('Order is already cancelled'); e.statusCode = 400; throw e;
-            }
-            if (order.paymentStatus === 'Paid' && !isAdmin) {
-                // For paid orders, require admin/refund flow (no payment gateway in this phase)
-                const e = new Error('Paid orders cannot be self-cancelled; contact support/admin'); e.statusCode = 403; throw e;
+            if (order.status === 'Cancelled') throw new AppError('Order is already cancelled', 400);
+
+            const reason = (req.body && req.body.reason)
+                ? String(req.body.reason).slice(0, 500)
+                : (isAdmin ? 'Cancelled by admin' : 'Cancelled by customer');
+
+            if (['Paid', 'RefundRequired'].includes(order.paymentStatus)) {
+                if (!isAdmin) throw new AppError('Paid orders cannot be self-cancelled; contact support/admin', 403);
+                order.cancellationRequested = true;
+                order.cancellationReason = reason;
+                order.cancellationRequestedBy = req.user._id.toString();
+                await order.save({ session });
+                result = { mode: 'refund', orderId: String(order._id), reason };
+                return;
             }
 
-            // Restore inventory only for orders that deducted stock and not yet restored
-            if (!order.inventoryRestored && ['Pending', 'Confirmed'].includes(order.status) && order.paymentStatus !== 'Paid') {
-                for (const item of order.items) {
-                    const r = await Product.findByIdAndUpdate(item.product, { $inc: { stock: item.quantity } }, { returnDocument: 'after', session });
-                    if (!r) { const e = new Error(`Product not found for inventory restore: ${item.product_code}`); e.statusCode = 500; throw e; }
-                }
+            if (order.paymentStatus === 'RefundPending') {
+                throw new AppError('A refund is already in progress for this order', 409);
+            }
+
+            if (!order.inventoryRestored && ['Pending', 'Confirmed'].includes(order.status)) {
+                await settlement.restoreInventoryOnce(order, session);
                 order.inventoryRestored = true;
-            } else if (order.paymentStatus === 'Paid' && isAdmin) {
-                // Admin cancelling a paid order: restore inventory but mark refund pending (no gateway)
-                if (!order.inventoryRestored) {
-                    for (const item of order.items) {
-                        const r = await Product.findByIdAndUpdate(item.product, { $inc: { stock: item.quantity } }, { returnDocument: 'after', session });
-                        if (!r) { const e = new Error(`Product not found for inventory restore: ${item.product_code}`); e.statusCode = 500; throw e; }
-                    }
-                    order.inventoryRestored = true;
-                }
-                order.paymentStatus = 'RefundPending';
             }
 
             order.status = 'Cancelled';
             order.cancelledAt = new Date();
-            order.cancellationReason = (req.body && req.body.reason) ? String(req.body.reason).slice(0, 500) : (isAdmin ? 'Cancelled by admin' : 'Cancelled by customer');
+            order.cancellationReason = reason;
+            order.cancellationRequested = false;
             await order.save({ session });
-            updatedOrder = order;
+            result = { mode: 'cancelled', orderId: String(order._id), reason };
         });
 
-        const populated = await Order.findById(updatedOrder._id)
+        if (result.mode === 'refund') {
+            const refund = await refundService.initiateRefund({
+                orderId: result.orderId,
+                reason: result.reason,
+                requestedBy: req.user._id
+            });
+            return res.status(202).json({
+                success: true,
+                message: 'Refund initiated; order will be cancelled after Razorpay confirms the refund',
+                orderId: result.orderId,
+                refund
+            });
+        }
+
+        const attempts = await Payment.find({
+            order: result.orderId,
+            status: 'created',
+            razorpayOrderId: { $exists: true }
+        }).select('razorpayOrderId').lean();
+        await Promise.all(attempts.map((attempt) =>
+            razorpay.markRazorpayOrderCancelled(attempt.razorpayOrderId, result.reason).catch(() => null)
+        ));
+
+        const populated = await Order.findById(result.orderId)
             .populate('user', 'full_name email')
             .populate('items.product', 'product_code name price');
         return res.status(200).json({ success: true, message: 'Order cancelled successfully', order: populated });
@@ -257,6 +279,7 @@ const cancelOrder = async (req, res, next) => {
         session.endSession();
     }
 };
+
 
 const updateOrder = async (req, res, next) => {
     try {
