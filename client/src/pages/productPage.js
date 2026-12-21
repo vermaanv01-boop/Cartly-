@@ -148,7 +148,7 @@ export async function renderProductPage(root, { params }) {
     if (wishlistButton) {
       wishlistButton.addEventListener('click', async () => {
         if (actionBusy) return;
-        setActionBusy(true);
+        setActionBusy(true, 'Saving…');
         setStatus(status, 'info', inWishlist ? 'Removing from wishlist…' : 'Adding to wishlist…');
 
         try {
