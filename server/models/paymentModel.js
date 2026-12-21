@@ -18,8 +18,45 @@ const paymentSchema = new mongoose.Schema(
         refundId: { type: String, trim: true },
         refundStatus: {
             type: String,
-            enum: ["none", "pending", "processed", "failed"],
+            enum: ["none", "reserved", "pending", "processed", "failed"],
             default: "none"
+        },
+        captureResolution: {
+            type: String,
+            enum: ["none", "refund_required", "resolved"],
+            default: "none"
+        },
+        attemptState: {
+            type: String,
+            enum: ["reserved", "creating", "created", "failed"],
+            default: "created"
+        },
+        attemptLeaseOwner: { type: String, trim: true, maxlength: 100 },
+        attemptLeaseExpiresAt: { type: Date },
+        attemptFailureReason: { type: String, trim: true, maxlength: 500 },
+        refundRequestId: { type: String, trim: true, maxlength: 100 },
+        refundIdempotencyKey: { type: String, trim: true, maxlength: 100 },
+        refundReceipt: { type: String, trim: true, maxlength: 100 },
+        refundGatewayStatus: { type: String, trim: true, maxlength: 50 },
+        refundAttempts: {
+            type: [{
+                requestId: { type: String, trim: true, maxlength: 100 },
+                idempotencyKey: { type: String, trim: true, maxlength: 100 },
+                state: { type: String, trim: true, maxlength: 50 },
+                gatewayRefundId: { type: String, trim: true, maxlength: 100 },
+                error: { type: String, trim: true, maxlength: 500 },
+                createdAt: { type: Date, default: Date.now },
+                updatedAt: { type: Date }
+            }],
+            default: []
+        },
+        pendingRefundObservation: {
+            refundId: { type: String, trim: true, maxlength: 100 },
+            paymentId: { type: String, trim: true, maxlength: 100 },
+            amount: { type: Number },
+            eventId: { type: String, trim: true, maxlength: 200 },
+            receivedAt: { type: Date },
+            reconciled: { type: Boolean, default: false }
         },
         failureReason: { type: String, trim: true, maxlength: 500 },
         refundFailureReason: { type: String, trim: true, maxlength: 500 },
@@ -45,7 +82,11 @@ paymentSchema.index(
 );
 paymentSchema.index({ order: 1, attemptKey: 1 }, { unique: true });
 paymentSchema.index({ order: 1 }, { unique: true, partialFilterExpression: { status: "captured" } });
+paymentSchema.index({ refundRequestId: 1 }, { unique: true, sparse: true });
+paymentSchema.index({ refundIdempotencyKey: 1 }, { unique: true, sparse: true });
 
 module.exports = mongoose.model("Payment", paymentSchema);
 module.exports.PAYMENT_STATUSES = ["created", "attempted", "captured", "failed"];
-module.exports.REFUND_STATUSES = ["none", "pending", "processed", "failed"];
+module.exports.REFUND_STATUSES = ["none", "reserved", "pending", "processed", "failed"];
+module.exports.ATTEMPT_STATES = ["reserved", "creating", "created", "failed"];
+module.exports.CAPTURE_RESOLUTIONS = ["none", "refund_required", "resolved"];
