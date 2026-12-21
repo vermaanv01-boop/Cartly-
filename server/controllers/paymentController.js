@@ -306,6 +306,7 @@ const processWebhookEvent = async (event) => {
             const result = await paymentState.markRefundProcessed({
                 refundId: gatewayRefund.id,
                 razorpayPaymentId: entity.payment_id,
+                razorpayOrderId: gatewayPayment.order_id,
                 amount: Number(gatewayRefund.amount),
                 eventId: event.event_id
             });
