@@ -125,6 +125,14 @@ swaggerSpec.paths = {
       responses: { 202: { description: 'Refund initiated (pending)', content: { 'application/json': { schema: { $ref: '#/components/schemas/RefundResult' } } } }, 400: { description: 'Validation failed', content: { 'application/json': { schema: { $ref: '#/components/schemas/ValidationErrorResponse' } } } }, 401: err('Authentication required'), 403: err('Admin only'), 409: err('Order not paid or refund already requested'), 503: err('Payment configuration missing') }
     }
   },
+  '/payment/refund/reconcile': {
+    post: {
+      tags: ['Payments'], summary: 'Resolve an ambiguous refund reservation from Razorpay (admin only)', security: [{ bearerAuth: [] }],
+      description: 'Fetches refunds for the payment and matches the reserved internal request id or receipt. Never creates a new gateway refund.',
+      requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['orderId'], properties: { orderId: { type: 'string' } } } } } },
+      responses: { 200: { description: 'Refund reservation resolved', content: { 'application/json': { schema: { $ref: '#/components/schemas/RefundResult' } } } }, 401: err('Authentication required'), 403: err('Admin only'), 409: err('No matching gateway refund found'), 503: err('Payment configuration missing') }
+    }
+  },
   '/payment/order/{orderId}': {
     get: {
       tags: ['Payments'], summary: 'List payment attempts for an order (owner/admin)', security: [{ bearerAuth: [] }],
