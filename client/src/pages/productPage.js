@@ -82,6 +82,7 @@ export async function renderProductPage(root, { params }) {
   } catch (error) {
     relatedRoot.innerHTML = `<div class="state-message error">${escapeHtml(error && error.message ? error.message : 'Unable to load related products')}</div>`;
   }
-} catch (error) {
-  setStatus(status, 'error', error && error.message ? error.message : 'Unable to load product');
+  } catch (error) {
+    setStatus(status, 'error', error && error.message ? error.message : 'Unable to load product');
+  }
 }
