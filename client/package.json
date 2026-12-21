@@ -2,9 +2,12 @@
   "name": "cartly-client",
   "version": "1.0.0",
   "private": true,
-  "description": "Cartly frontend placeholder",
+  "type": "module",
+  "description": "Cartly vanilla JavaScript storefront",
   "scripts": {
-    "dev": "echo \"No frontend framework configured yet\"",
-    "start": "echo \"No frontend framework configured yet\""
+    "dev": "echo \"Serve client/public with any static file server\"",
+    "start": "echo \"Serve client/public with any static file server\"",
+    "check": "node scripts/check.js",
+    "test": "node --test tests/*.test.js"
   }
 }
