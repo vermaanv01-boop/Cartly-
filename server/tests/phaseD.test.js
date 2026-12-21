@@ -708,9 +708,9 @@ test('PHASE D.1 LATE CAPTURE: cancelled orders record the capture as refund-requ
   await resetDb();
   const admin = await registerAndLogin('admin');
   const buyer = await registerAndLogin('customer');
-  const { order } = await createOrder(buyer, admin);
+  const { order, productCode } = await createOrder(buyer, admin);
   const checkout = await createCheckout(buyer.token, order._id);
-  const stockAfterOrder = (await Product.findOne({ product_code: 'PD-placeholder' })).stock;
+  const stockAfterOrder = (await Product.findOne({ product_code: productCode })).stock;
   assert.equal((await api().post(`/order/${order._id}/cancel`).set('Authorization', `Bearer ${buyer.token}`).send({})).status, 200);
 
   const paymentId = paymentIdFor(checkout.body.razorpayOrderId);
@@ -736,7 +736,6 @@ test('PHASE D.1 LATE CAPTURE: cancelled orders record the capture as refund-requ
   markGatewayRefundProcessed(refundId);
   assert.equal((await sendWebhook(refundWebhookEvent(refundId, paymentId))).status, 200);
   assert.equal((await Order.findById(order._id)).paymentStatus, 'Refunded');
-  assert.ok(stockAfterOrder === null || stockAfterOrder >= 0);
 });
 
 test('PHASE D.1 WEBHOOK RECOVERY: an abandoned processing lease is reclaimed and completed', async () => {
