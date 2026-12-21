@@ -1,4 +1,5 @@
 import { createPaymentPanel } from './components/paymentPanel.js';
+import { TOKEN_STORAGE_KEY } from './config.js';
 
 document.addEventListener('DOMContentLoaded', () => {
   const app = document.getElementById('app');
@@ -9,7 +10,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const paymentRoot = document.getElementById('payment-panel');
   if (paymentRoot) {
     createPaymentPanel(paymentRoot, {
-      token: localStorage.getItem('cartlyToken') || window.CARTLY_AUTH_TOKEN || ''
+      token: localStorage.getItem(TOKEN_STORAGE_KEY) || window.CARTLY_AUTH_TOKEN || ''
     });
   }
 });
