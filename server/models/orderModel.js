@@ -34,9 +34,10 @@ const orderSchema = new mongoose.Schema(
         },
         paymentStatus: {
             type: String,
-            enum: ['Unpaid', 'Paid', 'RefundPending', 'Refunded'],
+            enum: ['Unpaid', 'Paid', 'RefundPending', 'Refunded', 'RefundRequired'],
             default: 'Unpaid'
         },
+
         placedAt: { type: Date, default: Date.now },
         cancelledAt: { type: Date },
         cancellationReason: { type: String, trim: true, maxlength: 500 },
