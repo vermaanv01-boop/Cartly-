@@ -112,6 +112,7 @@ const createPaymentOrder = async (req, res, next) => {
         });
     } catch (error) {
         if (error && error.code === 11000) {
+            console.error('DUPLICATE_DEBUG', error.keyValue, error.keyPattern, error.message);
             if (idempotencyKey) {
                 const existing = await Payment.findOne({ user: req.user._id, requestIdempotencyKey: idempotencyKey });
                 if (existing && existing.razorpayOrderId) {
