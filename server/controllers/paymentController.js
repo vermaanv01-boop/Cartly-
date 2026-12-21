@@ -341,8 +341,16 @@ const claimWebhookEvent = async ({ eventId, eventName }) => {
         const claimed = await WebhookEvent.findOneAndUpdate(
             {
                 eventId,
-                state: { $in: ["received", "failed"] },
-                $or: [{ availableAt: { $lte: now } }, { availableAt: { $exists: false } }]
+                $or: [
+                    {
+                        state: { $in: ["received", "failed"] },
+                        $or: [{ availableAt: { $lte: now } }, { availableAt: { $exists: false } }]
+                    },
+                    {
+                        state: "processing",
+                        $or: [{ leaseExpiresAt: { $lte: now } }, { leaseExpiresAt: { $exists: false } }]
+                    }
+                ]
             },
             {
                 $set: { state: "processing", leaseOwner: owner, leaseExpiresAt, availableAt: leaseExpiresAt, lastError: null },
