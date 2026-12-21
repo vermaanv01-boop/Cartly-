@@ -1,4 +1,4 @@
-import { addToCart, clearCart, getCart, removeCartItem, updateCartItem } from '../services/cart.js';
+import { clearCart, getCart, removeCartItem, updateCartItem } from '../services/cart.js';
 import { escapeHtml, formatPrice, setStatus } from '../ui.js';
 
 const errorText = (error) => {
