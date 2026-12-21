@@ -163,7 +163,7 @@ const findRefundPayment = async ({ refundId, razorpayPaymentId, razorpayOrderId 
         if (byRefund) return byRefund;
     }
     if (razorpayPaymentId) {
-        const byPayment = await Payment.findOne({ razorpyPaymentId: razorpayPaymentId }).session(session);
+        const byPayment = await Payment.findOne({ razorpayPaymentId }).session(session);
         if (byPayment) return byPayment;
     }
     if (razorpayOrderId) return Payment.findOne({ razorpayOrderId }).session(session);
