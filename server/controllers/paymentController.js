@@ -17,9 +17,8 @@ const isOwner = (req, order) => getOwnerId(order) === req.user._id.toString();
 const toPaise = (amount) => Math.round((Number(amount) + Number.EPSILON) * 100);
 const isSettled = (status) => ["Paid", "RefundPending", "Refunded"].includes(status);
 
-const checkoutResponse = (payment, message, statusCode) => ({
+const checkoutResponse = (payment) => ({
     success: true,
-    message,
     keyId: razorpay.getConfig().keyId,
     orderId: String(payment.order),
     razorpayOrderId: payment.razorpayOrderId,
