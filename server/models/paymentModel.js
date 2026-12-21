@@ -67,7 +67,8 @@ const paymentSchema = new mongoose.Schema(
         capturedAt: { type: Date },
         failedAt: { type: Date },
         refundRequestedAt: { type: Date },
-        refundedAt: { type: Date }
+        refundedAt: { type: Date },
+        refundLock: { type: String, trim: true, maxlength: 100 }
     },
     { timestamps: true }
 );
