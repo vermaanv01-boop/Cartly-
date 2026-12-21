@@ -287,6 +287,8 @@ module.exports = {
     paymentCreateRules,
     paymentVerifyRules,
     paymentRefundRules,
+    paymentReconcileRules,
     paymentOrderIdParamRules
 };
+
 
