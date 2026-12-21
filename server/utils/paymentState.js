@@ -190,10 +190,10 @@ const recordRefundObservation = async ({ payment, refundId, razorpayPaymentId, a
     return { payment: updated, pending: true };
 });
 
-const markRefundProcessed = async ({ refundId, razorpayPaymentId, amount, eventId }) => {
+const markRefundProcessed = async ({ refundId, razorpayPaymentId, razorpayOrderId, amount, eventId }) => {
     try {
         return await runInTransaction(async (session) => {
-            const payment = await findRefundPayment({ refundId, razorpayPaymentId }, session);
+            const payment = await findRefundPayment({ refundId, razorpayPaymentId, razorpayOrderId }, session);
             if (!payment) throw new AppError("Payment record not found for refund", 404);
             if (payment.refundStatus === "processed") return { payment, idempotent: true };
             if (payment.status !== "captured") {
