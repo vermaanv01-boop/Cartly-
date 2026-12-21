@@ -317,6 +317,7 @@ test('VERIFY: duplicate successful payment attempts are prevented after an order
 
   const first = await createCheckout(buyer.token, order._id);
   const second = await createCheckout(buyer.token, order._id);
+  assert.equal(second.status, 201, JSON.stringify(second.body));
   const firstBody = {
     orderId: String(order._id),
     razorpayOrderId: first.body.razorpayOrderId,
