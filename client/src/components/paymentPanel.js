@@ -9,6 +9,7 @@ import {
 export function createPaymentPanel(root, options = {}) {
   const state = {
     busy: false,
+    settled: false,
     token: options.token || '',
     idempotencyKey: options.idempotencyKey || null
   };
@@ -68,6 +69,7 @@ export function createPaymentPanel(root, options = {}) {
       return;
     }
 
+    state.settled = false;
     setBusy(true);
     setStatus('info', 'Creating secure payment order…');
 
@@ -86,6 +88,8 @@ export function createPaymentPanel(root, options = {}) {
         order_id: checkout.razorpayOrderId,
         theme: { color: '#0f766e' },
         handler: async (response) => {
+          if (state.settled) return;
+          state.settled = true;
           setBusy(true);
           setStatus('info', 'Verifying payment with Cartly…');
           try {
@@ -98,6 +102,7 @@ export function createPaymentPanel(root, options = {}) {
             state.idempotencyKey = null;
             await refreshStatus(checkout.orderId, token, 'success');
           } catch (error) {
+            state.settled = false;
             setStatus('error', `Payment could not be verified: ${error.message}`);
           } finally {
             setBusy(false);
@@ -105,15 +110,29 @@ export function createPaymentPanel(root, options = {}) {
         },
         modal: {
           ondismiss: async () => {
+            if (state.settled) return;
+            state.settled = true;
             setBusy(false);
             setStatus('info', 'Checkout dismissed. Refreshing payment status…');
             await refreshStatus(checkout.orderId, token);
+            state.settled = false;
           }
         }
       });
 
+      rzp.on('payment.failed', async (response) => {
+        if (state.settled) return;
+        state.settled = true;
+        setBusy(false);
+        const detail = response && response.error && response.error.description;
+        setStatus('error', detail ? `Payment failed: ${detail}` : 'Payment failed. Refreshing status…');
+        await refreshStatus(checkout.orderId, token);
+        state.settled = false;
+      });
+
       rzp.open();
     } catch (error) {
+      state.settled = false;
       setBusy(false);
       setStatus('error', error.message || 'Unable to start payment');
     }
