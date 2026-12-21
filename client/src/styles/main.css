@@ -473,4 +473,12 @@ a {
   .product-detail-image {
     height: 260px;
   }
+
+  .cart-row {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .cart-summary {
+    flex-wrap: wrap;
+  }
 }
