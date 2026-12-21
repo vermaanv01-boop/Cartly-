@@ -84,6 +84,10 @@ paymentSchema.index({ order: 1, attemptKey: 1 }, { unique: true });
 paymentSchema.index({ order: 1 }, { unique: true, partialFilterExpression: { status: "captured" } });
 paymentSchema.index({ refundRequestId: 1 }, { unique: true, sparse: true });
 paymentSchema.index({ refundIdempotencyKey: 1 }, { unique: true, sparse: true });
+paymentSchema.index(
+    { order: 1 },
+    { unique: true, partialFilterExpression: { refundStatus: { $in: ["reserved", "pending", "processed"] } } }
+);
 
 module.exports = mongoose.model("Payment", paymentSchema);
 module.exports.PAYMENT_STATUSES = ["created", "attempted", "captured", "failed"];

@@ -164,7 +164,15 @@ const responseFor = (result) => ({
 
 const initiateRefund = async ({ orderId, reason, requestedBy }) => {
     razorpay.assertApiConfig();
-    const reservation = await reserveRefund({ orderId, reason, requestedBy });
+    let reservation;
+    try {
+        reservation = await reserveRefund({ orderId, reason, requestedBy });
+    } catch (error) {
+        if (error && (error.code === 11000 || error.code === 112)) {
+            throw new AppError("Refund already requested for this order", 409);
+        }
+        throw error;
+    }
     const notes = {
         cartlyOrderId: String(reservation.order._id),
         cartlyRefundRequestId: reservation.requestId,
