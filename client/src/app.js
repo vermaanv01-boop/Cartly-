@@ -17,6 +17,8 @@ const routes = [
   { path: '/register', render: (root, location) => renderAuthPage(root, { ...location, mode: 'register' }) },
   { path: '/products', render: renderProductsPage },
   { path: '/product/:product_code', render: renderProductPage },
+  { path: '/cart', requiresAuth: true, render: renderCartPage },
+  { path: '/wishlist', requiresAuth: true, render: renderWishlistPage },
   { path: '/pay', requiresAuth: true, render: renderPaymentPage }
 ];
 
