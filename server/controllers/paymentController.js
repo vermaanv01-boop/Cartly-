@@ -108,7 +108,7 @@ const createPaymentOrder = async (req, res, next) => {
         return res.status(201).json({
             success: true,
             message: "Payment order created",
-            ...checkoutResponse(payment, "Payment order created")
+            ...checkoutResponse(payment)
         });
     } catch (error) {
         if (error && error.code === 11000) {
