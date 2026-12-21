@@ -331,13 +331,13 @@ const createRefund = async (req, res, next) => {
                             refundFailureReason: null
                         }
                     },
-                    { new: true, session }
+                    { returnDocument: 'after', session }
                 );
                 if (!updated) throw new AppError("Refund already requested for this order", 409);
                 const updatedOrder = await Order.findOneAndUpdate(
                     { _id: order._id, paymentStatus: "Paid" },
                     { $set: { paymentStatus: "RefundPending" } },
-                    { new: true, session }
+                    { returnDocument: 'after', session }
                 );
                 if (!updatedOrder) throw new AppError("Order is no longer eligible for refund", 409);
             });
