@@ -555,7 +555,8 @@ test('REFUND: processed webhook is idempotent, failed webhook allows a safe retr
 
   markGatewayRefundProcessed(retryRefundId);
   const processedEvent = refundWebhookEvent(retryRefundId, paymentId, 10000);
-  assert.equal((await sendWebhook(processedEvent)).status, 200, JSON.stringify((await sendWebhook(processedEvent)).body));
+  const processed = await sendWebhook(processedEvent);
+  assert.equal(processed.status, 200, JSON.stringify(processed.body));
   assert.equal((await Order.findById(order._id)).paymentStatus, 'Refunded');
   assert.equal((await Payment.findOne({ order: order._id })).refundStatus, 'processed');
   assert.equal((await sendWebhook(processedEvent)).body.duplicate, true);
