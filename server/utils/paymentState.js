@@ -157,12 +157,16 @@ const markFailed = async ({ razorpayOrderId, razorpayPaymentId, reason, eventId 
     }
 };
 
-const findRefundPayment = async ({ refundId, razorpayPaymentId }, session) => {
+const findRefundPayment = async ({ refundId, razorpayPaymentId, razorpayOrderId }, session) => {
     if (refundId) {
         const byRefund = await Payment.findOne({ refundId }).session(session);
         if (byRefund) return byRefund;
     }
-    if (razorpayPaymentId) return Payment.findOne({ razorpayPaymentId }).session(session);
+    if (razorpayPaymentId) {
+        const byPayment = await Payment.findOne({ razorpyPaymentId: razorpayPaymentId }).session(session);
+        if (byPayment) return byPayment;
+    }
+    if (razorpayOrderId) return Payment.findOne({ razorpayOrderId }).session(session);
     return null;
 };
 
