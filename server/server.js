@@ -22,6 +22,7 @@ const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:3000,http:
     .filter(Boolean);
 
 const sanitizeObject = (value) => {
+    if (Buffer.isBuffer(value)) return value;
     if (Array.isArray(value)) {
         value.forEach(sanitizeObject);
         return value;
