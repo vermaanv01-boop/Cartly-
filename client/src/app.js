@@ -11,15 +11,18 @@ import { renderProductsPage } from './pages/productsPage.js';
 import { renderWishlistPage } from './pages/wishlistPage.js';
 import { createRouter } from './router.js';
 
+let router;
+const navigate = (...args) => router.navigate(...args);
+
 const routes = [
   { path: '/', render: renderHomePage },
-  { path: '/login', render: (root, location) => renderAuthPage(root, { ...location, mode: 'login' }) },
-  { path: '/register', render: (root, location) => renderAuthPage(root, { ...location, mode: 'register' }) },
-  { path: '/products', render: renderProductsPage },
-  { path: '/product/:product_code', render: renderProductPage },
-  { path: '/cart', requiresAuth: true, render: renderCartPage },
-  { path: '/wishlist', requiresAuth: true, render: renderWishlistPage },
-  { path: '/pay', requiresAuth: true, render: renderPaymentPage }
+  { path: '/login', render: (root, location) => renderAuthPage(root, { ...location, mode: 'login', navigate }) },
+  { path: '/register', render: (root, location) => renderAuthPage(root, { ...location, mode: 'register', navigate }) },
+  { path: '/products', render: (root, location) => renderProductsPage(root, { ...location, navigate }) },
+  { path: '/product/:product_code', render: (root, location) => renderProductPage(root, { ...location, navigate }) },
+  { path: '/cart', requiresAuth: true, render: (root, location) => renderCartPage(root, { ...location, navigate }) },
+  { path: '/wishlist', requiresAuth: true, render: (root, location) => renderWishlistPage(root, { ...location, navigate }) },
+  { path: '/pay', requiresAuth: true, render: (root, location) => renderPaymentPage(root, { ...location, navigate }) }
 ];
 
 const hydrateSession = async () => {
