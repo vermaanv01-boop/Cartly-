@@ -178,6 +178,38 @@ async function sendWebhook(event, signature = hmac(JSON.stringify(event), proces
     .send(JSON.stringify(event));
 }
 
+async function setupPaidOrder() {
+  const admin = await registerAndLogin('admin');
+  const buyer = await registerAndLogin('customer');
+  const created = await createOrder(buyer, admin);
+  const checkout = await createCheckout(buyer.token, created.order._id);
+  assert.equal(checkout.status, 201, JSON.stringify(checkout.body));
+  const paymentId = paymentIdFor(checkout.body.razorpayOrderId);
+  const verified = await verifyPayment(buyer.token, {
+    orderId: String(created.order._id),
+    razorpayOrderId: checkout.body.razorpayOrderId,
+    razorpayPaymentId: paymentId
+  });
+  assert.equal(verified.status, 200, JSON.stringify(verified.body));
+  return { admin, buyer, order: created.order, productCode: created.productCode, checkout, paymentId };
+}
+
+function refundWebhookEvent(refundId, paymentId, amount = 10000, eventId) {
+  eventSeq += 1;
+  return {
+    event: 'refund.processed',
+    event_id: eventId || `evt_refund_${eventSeq}`,
+    payload: { refund: { entity: { id: refundId, payment_id: paymentId, amount, status: 'processed' } } }
+  };
+}
+
+function markGatewayRefundProcessed(refundId) {
+  const refund = gateway.state.refunds.find((entry) => entry.id === refundId);
+  assert.ok(refund, `refund ${refundId} not found in mock gateway`);
+  refund.status = 'processed';
+  return refund;
+}
+
 const capturedPayload = (orderId, paymentId, amount = 10000) => ({
   id: paymentId,
   order_id: orderId,
