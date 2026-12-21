@@ -132,7 +132,7 @@ export async function renderProductPage(root, { params }) {
           return;
         }
 
-        setActionBusy(true);
+        setActionBusy(true, 'Adding…');
         setStatus(status, 'info', 'Adding to cart…');
         try {
           await addToCart(product.product_code, quantity);
