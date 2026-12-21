@@ -609,6 +609,254 @@ test('REGRESSION: cart/order/inventory still work; cancelling an unpaid order re
   assert.deepEqual(cart.body.cart.items, []);
 });
 
+test('PHASE D.1 REFUND: concurrent requests reserve once and only one gateway refund is created', async () => {
+  await resetDb();
+  const { admin, order } = await setupPaidOrder();
+  const sendRefund = () => api().post('/payment/refund')
+    .set('Authorization', `Bearer ${admin.token}`)
+    .send({ orderId: String(order._id) });
+  const [first, second] = await Promise.all([sendRefund(), sendRefund()]);
+  assert.deepEqual([first.status, second.status].sort((a, b) => a - b), [202, 409], JSON.stringify({ first: first.body, second: second.body }));
+  assert.equal(gateway.state.calls.refundsCreate.length, 1);
+  const payment = await Payment.findOne({ order: order._id, status: 'captured' });
+  assert.ok(['pending', 'processed'].includes(payment.refundStatus));
+  assert.equal(payment.refundAttempts.length, 1);
+  assert.ok(payment.refundIdempotencyKey.length >= 10);
+  assert.match(payment.refundIdempotencyKey, /^[A-Za-z0-9_-]+$/);
+  assert.equal((await Order.findById(order._id)).paymentStatus, 'RefundPending');
+});
+
+test('PHASE D.1 REFUND: duplicate submissions do not call Razorpay twice', async () => {
+  await resetDb();
+  const { admin, order } = await setupPaidOrder();
+  const first = await api().post('/payment/refund').set('Authorization', `Bearer ${admin.token}`).send({ orderId: String(order._id) });
+  assert.equal(first.status, 202, JSON.stringify(first.body));
+  const duplicate = await api().post('/payment/refund').set('Authorization', `Bearer ${admin.token}`).send({ orderId: String(order._id) });
+  assert.equal(duplicate.status, 409);
+  assert.equal(gateway.state.calls.refundsCreate.length, 1);
+});
+
+test('PHASE D.1 REFUND: ambiguous gateway timeout is reconciled without a blind retry', async () => {
+  await resetDb();
+  const { admin, order } = await setupPaidOrder();
+  gateway.state.refundTimeout = Object.assign(new Error('gateway timeout'), { code: 'ETIMEDOUT' });
+  const first = await api().post('/payment/refund').set('Authorization', `Bearer ${admin.token}`).send({ orderId: String(order._id) });
+  assert.equal(first.status, 409);
+  assert.match(first.body.message, /ambiguous/i);
+  assert.equal(gateway.state.calls.refundsCreate.length, 1);
+
+  const retry = await api().post('/payment/refund').set('Authorization', `Bearer ${admin.token}`).send({ orderId: String(order._id) });
+  assert.equal(retry.status, 409);
+  assert.equal(gateway.state.calls.refundsCreate.length, 1);
+
+  const payment = await Payment.findOne({ order: order._id, status: 'captured' });
+  assert.equal(payment.refundStatus, 'reserved');
+  markGatewayRefundProcessed(gateway.state.refunds[0].id);
+  const reconciled = await api().post('/payment/refund/reconcile').set('Authorization', `Bearer ${admin.token}`).send({ orderId: String(order._id) });
+  assert.equal(reconciled.status, 200, JSON.stringify(reconciled.body));
+  assert.equal(gateway.state.calls.refundsCreate.length, 1);
+  assert.equal((await Payment.findOne({ order: order._id, status: 'captured' })).refundStatus, 'processed');
+  assert.equal((await Order.findById(order._id)).paymentStatus, 'Refunded');
+});
+
+test('PHASE D.1 CANCELLATION: paid order initiates a real refund and cancels only after confirmation', async () => {
+  await resetDb();
+  const { admin, order, productCode, paymentId } = await setupPaidOrder();
+  const stockBeforeRefund = (await Product.findOne({ product_code: productCode })).stock;
+  const cancelled = await api().post(`/order/${order._id}/cancel`).set('Authorization', `Bearer ${admin.token}`).send({ reason: 'Customer request' });
+  assert.equal(cancelled.status, 202, JSON.stringify(cancelled.body));
+
+  const pending = await Order.findById(order._id);
+  assert.equal(pending.status, 'Pending');
+  assert.equal(pending.paymentStatus, 'RefundPending');
+  assert.equal(pending.cancellationRequested, true);
+  assert.equal(pending.inventoryRestored, false);
+  assert.equal((await Product.findOne({ product_code: productCode })).stock, stockBeforeRefund);
+  assert.equal(gateway.state.calls.refundsCreate.length, 1);
+
+  const refundId = gateway.state.refunds[0].id;
+  markGatewayRefundProcessed(refundId);
+  const processed = await sendWebhook(refundWebhookEvent(refundId, paymentId));
+  assert.equal(processed.status, 200, JSON.stringify(processed.body));
+
+  const settled = await Order.findById(order._id);
+  assert.equal(settled.status, 'Cancelled');
+  assert.equal(settled.paymentStatus, 'Refunded');
+  assert.equal(settled.cancellationRequested, false);
+  assert.equal(settled.inventoryRestored, true);
+  assert.equal((await Product.findOne({ product_code: productCode })).stock, stockBeforeRefund + 1);
+
+  await sendWebhook(refundWebhookEvent(refundId, paymentId));
+  assert.equal((await Product.findOne({ product_code: productCode })).stock, stockBeforeRefund + 1);
+});
+
+test('PHASE D.1 CANCELLATION: orders with payment records cannot be deleted', async () => {
+  await resetDb();
+  const admin = await registerAndLogin('admin');
+  const buyer = await registerAndLogin('customer');
+  const { order } = await createOrder(buyer, admin);
+  const checkout = await createCheckout(buyer.token, order._id);
+  assert.equal(checkout.status, 201);
+  assert.equal((await api().post(`/order/${order._id}/cancel`).set('Authorization', `Bearer ${buyer.token}`).send({})).status, 200);
+  const deleted = await api().delete(`/order/${order._id}/delete`).set('Authorization', `Bearer ${admin.token}`);
+  assert.equal(deleted.status, 409);
+  assert.equal(await Payment.countDocuments({ order: order._id }), 1);
+  assert.ok(await Order.findById(order._id));
+});
+
+test('PHASE D.1 LATE CAPTURE: cancelled orders record the capture as refund-required', async () => {
+  await resetDb();
+  const admin = await registerAndLogin('admin');
+  const buyer = await registerAndLogin('customer');
+  const { order } = await createOrder(buyer, admin);
+  const checkout = await createCheckout(buyer.token, order._id);
+  const stockAfterOrder = (await Product.findOne({ product_code: 'PD-placeholder' })).stock;
+  assert.equal((await api().post(`/order/${order._id}/cancel`).set('Authorization', `Bearer ${buyer.token}`).send({})).status, 200);
+
+  const paymentId = paymentIdFor(checkout.body.razorpayOrderId);
+  const late = await sendWebhook(webhookEvent('payment.captured', capturedPayload(checkout.body.razorpayOrderId, paymentId)));
+  assert.equal(late.status, 200, JSON.stringify(late.body));
+  assert.equal(late.body.captureResolution, 'refund_required');
+
+  const payment = await Payment.findOne({ razorpayOrderId: checkout.body.razorpayOrderId });
+  assert.equal(payment.status, 'captured');
+  assert.equal(payment.captureResolution, 'refund_required');
+  const settled = await Order.findById(order._id);
+  assert.equal(settled.status, 'Cancelled');
+  assert.equal(settled.paymentStatus, 'RefundRequired');
+  assert.equal(settled.inventoryRestored, true);
+
+  const statusView = await api().get(`/payment/order/${order._id}`).set('Authorization', `Bearer ${admin.token}`);
+  assert.equal(statusView.status, 200);
+  assert.equal(statusView.body.payments[0].captureResolution, 'refund_required');
+
+  const refund = await api().post('/payment/refund').set('Authorization', `Bearer ${admin.token}`).send({ orderId: String(order._id) });
+  assert.equal(refund.status, 202, JSON.stringify(refund.body));
+  const refundId = gateway.state.refunds[0].id;
+  markGatewayRefundProcessed(refundId);
+  assert.equal((await sendWebhook(refundWebhookEvent(refundId, paymentId))).status, 200);
+  assert.equal((await Order.findById(order._id)).paymentStatus, 'Refunded');
+  assert.ok(stockAfterOrder === null || stockAfterOrder >= 0);
+});
+
+test('PHASE D.1 WEBHOOK RECOVERY: an abandoned processing lease is reclaimed and completed', async () => {
+  await resetDb();
+  const admin = await registerAndLogin('admin');
+  const buyer = await registerAndLogin('customer');
+  const { order } = await createOrder(buyer, admin);
+  const checkout = await createCheckout(buyer.token, order._id);
+  const event = webhookEvent('payment.captured', capturedPayload(checkout.body.razorpayOrderId, paymentIdFor(checkout.body.razorpayOrderId)));
+  await WebhookEvent.create({
+    eventId: event.event_id,
+    event: event.event,
+    state: 'processing',
+    attempts: 1,
+    leaseOwner: 'crashed-worker',
+    leaseExpiresAt: new Date(Date.now() - 1000),
+    availableAt: new Date(Date.now() - 1000),
+    history: [{ at: new Date(), action: 'claimed' }]
+  });
+
+  const recovered = await sendWebhook(event);
+  assert.equal(recovered.status, 200, JSON.stringify(recovered.body));
+  const stored = await WebhookEvent.findOne({ eventId: event.event_id });
+  assert.equal(stored.state, 'processed');
+  assert.equal(stored.attempts, 2);
+  assert.equal((await Order.findById(order._id)).paymentStatus, 'Paid');
+});
+
+test('PHASE D.1 WEBHOOK RECOVERY: duplicate workers cannot process the same event concurrently', async () => {
+  await resetDb();
+  const admin = await registerAndLogin('admin');
+  const buyer = await registerAndLogin('customer');
+  const { order } = await createOrder(buyer, admin);
+  const checkout = await createCheckout(buyer.token, order._id);
+  const event = webhookEvent('payment.captured', capturedPayload(checkout.body.razorpayOrderId, paymentIdFor(checkout.body.razorpayOrderId)));
+  await WebhookEvent.create({
+    eventId: event.event_id,
+    event: event.event,
+    state: 'processing',
+    attempts: 1,
+    leaseOwner: 'live-worker',
+    leaseExpiresAt: new Date(Date.now() + 60000),
+    availableAt: new Date(),
+    history: [{ at: new Date(), action: 'claimed' }]
+  });
+
+  const duplicate = await sendWebhook(event);
+  assert.equal(duplicate.status, 409);
+  assert.equal(duplicate.body.busy, true);
+  assert.equal((await WebhookEvent.findOne({ eventId: event.event_id })).attempts, 1);
+  assert.equal((await Order.findById(order._id)).paymentStatus, 'Unpaid');
+});
+
+test('PHASE D.1 OUT-OF-ORDER: refund.processed before capture is preserved and applied on capture', async () => {
+  await resetDb();
+  const admin = await registerAndLogin('admin');
+  const buyer = await registerAndLogin('customer');
+  const { order } = await createOrder(buyer, admin);
+  const checkout = await createCheckout(buyer.token, order._id);
+  const paymentId = paymentIdFor(checkout.body.razorpayOrderId);
+  const gatewayRefund = await gateway.refunds.create({ payment_id: paymentId, receipt: 'rfd_out_of_order', notes: {} });
+  markGatewayRefundProcessed(gatewayRefund.id);
+
+  const earlyRefund = await sendWebhook(refundWebhookEvent(gatewayRefund.id, paymentId));
+  assert.equal(earlyRefund.status, 200, JSON.stringify(earlyRefund.body));
+  assert.equal(earlyRefund.body.pending, true);
+  let payment = await Payment.findOne({ razorpayOrderId: checkout.body.razorpayOrderId });
+  assert.equal(payment.status, 'created');
+  assert.equal(payment.pendingRefundObservation.refundId, gatewayRefund.id);
+
+  const captured = await sendWebhook(webhookEvent('payment.captured', capturedPayload(checkout.body.razorpayOrderId, paymentId)));
+  assert.equal(captured.status, 200, JSON.stringify(captured.body));
+  assert.equal(captured.body.reconciliationApplied, true);
+  payment = await Payment.findOne({ razorpayOrderId: checkout.body.razorpayOrderId });
+  assert.equal(payment.status, 'captured');
+  assert.equal(payment.refundStatus, 'processed');
+  assert.equal((await Order.findById(order._id)).paymentStatus, 'Refunded');
+});
+
+test('PHASE D.1 CONCURRENT CREATE: same idempotency key creates one Razorpay order', async () => {
+  await resetDb();
+  const admin = await registerAndLogin('admin');
+  const buyer = await registerAndLogin('customer');
+  const { order } = await createOrder(buyer, admin);
+  const headers = { 'Idempotency-Key': 'concurrent-checkout-key' };
+  const [first, second] = await Promise.all([
+    createCheckout(buyer.token, order._id, {}, headers),
+    createCheckout(buyer.token, order._id, {}, headers)
+  ]);
+  const statuses = [first.status, second.status].sort((a, b) => a - b);
+  assert.ok(
+    (statuses[0] === 200 && statuses[1] === 201) ||
+    (statuses[0] === 201 && statuses[1] === 201) ||
+    (statuses[0] === 201 && statuses[1] === 409),
+    JSON.stringify({ first: first.body, second: second.body })
+  );
+  assert.equal(gateway.state.calls.ordersCreate.length, 1);
+  assert.equal(await Payment.countDocuments({ order: order._id }), 1);
+  const successful = [first, second].find((response) => response.status === 200 || response.status === 201);
+  assert.equal(successful.body.razorpayOrderId, gateway.state.orders[0].id);
+});
+
+test('PHASE D.1 CREATE RETRY: a failed gateway attempt can be retried without changing stock', async () => {
+  await resetDb();
+  const admin = await registerAndLogin('admin');
+  const buyer = await registerAndLogin('customer');
+  const { order, productCode } = await createOrder(buyer, admin);
+  const stockAfterOrder = (await Product.findOne({ product_code: productCode })).stock;
+  gateway.state.failNextOrderCreate = Object.assign(new Error('invalid gateway order request'), { statusCode: 400 });
+
+  const failed = await createCheckout(buyer.token, order._id, {}, { 'Idempotency-Key': 'failed-attempt-key' });
+  assert.equal(failed.status, 400);
+  assert.equal((await Payment.findOne({ requestIdempotencyKey: 'failed-attempt-key' })).attemptState, 'failed');
+
+  const retry = await createCheckout(buyer.token, order._id, {}, { 'Idempotency-Key': 'retry-attempt-key' });
+  assert.equal(retry.status, 201, JSON.stringify(retry.body));
+  assert.equal((await Product.findOne({ product_code: productCode })).stock, stockAfterOrder);
+  assert.equal(gateway.state.calls.ordersCreate.length, 2);
+});
+
 test('teardown: disconnect and stop replica set', async () => {
   razorpayUtils.resetClient();
   await mongoose.disconnect();
