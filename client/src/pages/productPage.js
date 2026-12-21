@@ -1,4 +1,7 @@
+import { addToCart } from '../services/cart.js';
 import { getProductByCode, getRelatedProducts } from '../services/catalog.js';
+import { addToWishlist, getWishlist, removeFromWishlist } from '../services/wishlist.js';
+import { isAuthenticated } from '../session.js';
 import { escapeHtml, formatPrice, safeImageUrl, setStatus } from '../ui.js';
 
 const relatedCard = (product) => {
