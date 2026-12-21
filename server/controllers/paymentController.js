@@ -6,6 +6,11 @@ const Payment = require("../models/paymentModel");
 const WebhookEvent = require("../models/webhookEventModel");
 const razorpay = require("../utils/razorpay");
 const paymentState = require("../utils/paymentState");
+const paymentAttempts = require("../services/paymentAttemptService");
+const refundService = require("../services/refundService");
+
+const WEBHOOK_LEASE_MS = 60 * 1000;
+const WEBHOOK_RETRY_DELAY_MS = 30 * 1000;
 
 const getOwnerId = (order) => {
     if (!order || !order.user) return null;
@@ -15,7 +20,7 @@ const getOwnerId = (order) => {
 
 const isOwner = (req, order) => getOwnerId(order) === req.user._id.toString();
 const toPaise = (amount) => Math.round((Number(amount) + Number.EPSILON) * 100);
-const isSettled = (status) => ["Paid", "RefundPending", "Refunded"].includes(status);
+const isSettled = (status) => ["Paid", "RefundPending", "Refunded", "RefundRequired"].includes(status);
 
 const checkoutResponse = (payment) => ({
     success: true,
@@ -23,7 +28,8 @@ const checkoutResponse = (payment) => ({
     orderId: String(payment.order),
     razorpayOrderId: payment.razorpayOrderId,
     amount: payment.amount,
-    currency: payment.currency
+    currency: payment.currency,
+    idempotencyKey: payment.requestIdempotencyKey || null
 });
 
 const publicPayment = (payment) => ({
@@ -36,11 +42,29 @@ const publicPayment = (payment) => ({
     method: payment.method || null,
     refundId: payment.refundId || null,
     refundStatus: payment.refundStatus,
+    refundRequestId: payment.refundRequestId || null,
+    refundGatewayStatus: payment.refundGatewayStatus || null,
+    captureResolution: payment.captureResolution || "none",
     failureReason: payment.failureReason || null,
+    refundFailureReason: payment.refundFailureReason || null,
+    attemptState: payment.attemptState,
     createdAt: payment.createdAt,
     capturedAt: payment.capturedAt || null,
     failedAt: payment.failedAt || null,
-    refundedAt: payment.refundedAt || null
+    refundedAt: payment.refundedAt || null,
+    refundAttempts: (payment.refundAttempts || []).map((attempt) => ({
+        requestId: attempt.requestId,
+        state: attempt.state,
+        gatewayRefundId: attempt.gatewayRefundId || null,
+        error: attempt.error || null,
+        createdAt: attempt.createdAt
+    }))
+});
+
+const replayCheckout = (payment, res, message) => res.status(200).json({
+    success: true,
+    message,
+    ...checkoutResponse(payment)
 });
 
 const createPaymentOrder = async (req, res, next) => {
@@ -63,28 +87,69 @@ const createPaymentOrder = async (req, res, next) => {
         const amount = toPaise(order.totalAmount);
         if (!Number.isInteger(amount) || amount <= 0) throw new AppError("Order amount is not payable", 400);
 
-        if (idempotencyKey) {
-            const existing = await Payment.findOne({ user: req.user._id, requestIdempotencyKey: idempotencyKey });
-            if (existing) {
-                if (existing.status === "captured" || isSettled(order.paymentStatus)) {
-                    throw new AppError("Payment already completed for this request", 409);
-                }
-                if (existing.razorpayOrderId) {
-                    return res.status(200).json({
-                        success: true,
-                        message: "Payment order already created (idempotent replay)",
-                        ...checkoutResponse(existing)
-                    });
-                }
+        const reservation = await paymentAttempts.reservePaymentAttempt({
+            order: { _id: order._id, paymentAmount: amount },
+            userId: req.user._id,
+            idempotencyKey
+        });
+        if (reservation.inProgress) {
+            throw new AppError("Payment order creation is already in progress; retry with the same idempotency key", 409);
+        }
+
+        let payment = reservation.payment;
+        if (reservation.reused && payment.attemptState === "failed") {
+            throw new AppError("Previous payment attempt failed; retry with a new idempotency key", 409);
+        }
+        if (reservation.reused && payment.attemptState === "created" && payment.razorpayOrderId) {
+            return replayCheckout(payment, res, "Payment order already created (idempotent replay)");
+        }
+        if (reservation.reused && !payment.razorpayOrderId) {
+            const gatewayOrder = await paymentAttempts.resolveGatewayOrderForAttempt(payment);
+            if (gatewayOrder) {
+                const completed = await paymentAttempts.completePaymentAttempt({
+                    payment,
+                    gatewayOrder,
+                    leaseOwner: payment.attemptLeaseOwner,
+                    amount
+                });
+                return replayCheckout(completed.payment, res, "Payment order already created (idempotent replay)");
             }
         }
 
-        const gatewayOrder = await razorpay.createRazorpayOrder({
-            amount,
-            currency: "INR",
-            receipt: `cartly_order_${order._id}`,
-            notes: { cartlyOrderId: order._id.toString(), cartlyUserId: req.user._id.toString() }
-        });
+        const leaseOwner = payment.attemptLeaseOwner;
+        if (payment.attemptState !== "creating") {
+            payment = await paymentAttempts.markAttemptCreating(payment, leaseOwner);
+        }
+
+        let gatewayOrder;
+        try {
+            gatewayOrder = await razorpay.createRazorpayOrder({
+                amount,
+                currency: "INR",
+                receipt: payment.receipt,
+                notes: { cartlyOrderId: order._id.toString(), cartlyUserId: req.user._id.toString() }
+            });
+        } catch (error) {
+            if (razorpay.isAmbiguousGatewayError(error)) {
+                await paymentAttempts.markAmbiguousPaymentAttempt(payment, "Gateway order response was ambiguous");
+                throw new AppError("Payment order gateway response was ambiguous; retry with the same idempotency key", 409);
+            }
+            if (razorpay.isDuplicateReceiptError(error)) {
+                const existingOrder = await paymentAttempts.resolveGatewayOrderForAttempt(payment);
+                if (existingOrder) {
+                    const completed = await paymentAttempts.completePaymentAttempt({
+                        payment,
+                        gatewayOrder: existingOrder,
+                        leaseOwner,
+                        amount
+                    });
+                    return replayCheckout(completed.payment, res, "Payment order already created (idempotent replay)");
+                }
+            }
+            await paymentAttempts.failPaymentAttempt(payment, error.message || "Gateway order creation failed");
+            throw error;
+        }
+
         if (!gatewayOrder || !gatewayOrder.id) throw new AppError("Payment gateway did not return an order", 502);
         if (gatewayOrder.amount !== undefined && Number(gatewayOrder.amount) !== amount) {
             throw new AppError("Payment gateway amount mismatch", 502);
@@ -93,37 +158,24 @@ const createPaymentOrder = async (req, res, next) => {
             throw new AppError("Payment gateway currency mismatch", 502);
         }
 
-        const paymentData = {
-            user: req.user._id,
-            order: order._id,
-            razorpayOrderId: gatewayOrder.id,
-            amount,
-            currency: "INR",
-            status: "created",
-            attemptKey: idempotencyKey || crypto.randomUUID(),
-            receipt: `cartly_order_${order._id}`
-        };
-        if (idempotencyKey) paymentData.requestIdempotencyKey = idempotencyKey;
-        const payment = await Payment.create(paymentData);
-
-        return res.status(201).json({
+        const completed = await paymentAttempts.completePaymentAttempt({
+            payment,
+            gatewayOrder,
+            leaseOwner,
+            amount
+        });
+        return res.status(completed.reused ? 200 : 201).json({
             success: true,
-            message: "Payment order created",
-            ...checkoutResponse(payment)
+            message: completed.reused ? "Payment order already created (idempotent replay)" : "Payment order created",
+            ...checkoutResponse(completed.payment)
         });
     } catch (error) {
-        if (error && error.code === 11000) {
-            if (idempotencyKey) {
-                const existing = await Payment.findOne({ user: req.user._id, requestIdempotencyKey: idempotencyKey });
-                if (existing && existing.razorpayOrderId) {
-                    return res.status(200).json({
-                        success: true,
-                        message: "Payment order already created (idempotent replay)",
-                        ...checkoutResponse(existing)
-                    });
-                }
+        if (error && error.code === 11000 && idempotencyKey) {
+            const existing = await Payment.findOne({ user: req.user._id, requestIdempotencyKey: idempotencyKey });
+            if (existing && existing.attemptState === "created" && existing.razorpayOrderId) {
+                return replayCheckout(existing, res, "Payment order already created (idempotent replay)");
             }
-            throw new AppError("A successful payment already exists for this order", 409);
+            throw new AppError("Payment order already in progress", 409);
         }
         next(error);
     }
@@ -149,10 +201,17 @@ const verifyPayment = async (req, res, next) => {
         }
 
         if (payment.status === "captured" && payment.razorpayPaymentId === razorpayPaymentId) {
+            const settled = await Order.findById(order._id);
             return res.status(200).json({
                 success: true,
                 message: "Payment already verified",
-                payment: { orderId: String(order._id), paymentStatus: "Paid", razorpayOrderId, razorpayPaymentId, method: payment.method || null }
+                payment: {
+                    orderId: String(order._id),
+                    paymentStatus: settled.paymentStatus,
+                    razorpayOrderId,
+                    razorpayPaymentId,
+                    method: payment.method || null
+                }
             });
         }
 
@@ -177,16 +236,17 @@ const verifyPayment = async (req, res, next) => {
             amount: payment.amount,
             method: gatewayPayment.method
         });
-
+        const settled = result.order || await Order.findById(order._id);
         return res.status(200).json({
             success: true,
             message: result.idempotent ? "Payment already verified" : "Payment verified",
             payment: {
                 orderId: String(order._id),
-                paymentStatus: "Paid",
+                paymentStatus: settled.paymentStatus,
                 razorpayOrderId,
                 razorpayPaymentId,
-                method: result.payment.method || null
+                method: result.payment.method || null,
+                captureResolution: result.payment.captureResolution || "none"
             }
         });
     } catch (error) {
@@ -210,7 +270,13 @@ const processWebhookEvent = async (event) => {
                 method: entity.method,
                 eventId: event.event_id
             });
-            return { ignored: Boolean(result.ignored), idempotent: Boolean(result.idempotent) };
+            const reconciliation = await paymentState.applyPendingRefundObservation({ razorpayPaymentId: entity.id });
+            return {
+                ignored: Boolean(result.ignored),
+                idempotent: Boolean(result.idempotent),
+                captureResolution: result.captureResolution || "none",
+                reconciliationApplied: Boolean(reconciliation.applied)
+            };
         }
         case "payment.failed": {
             const entity = payload.payment && payload.payment.entity;
@@ -227,14 +293,28 @@ const processWebhookEvent = async (event) => {
         }
         case "refund.processed": {
             const entity = payload.refund && payload.refund.entity;
-            if (!entity) throw new AppError("Missing refund entity", 400);
+            if (!entity || !entity.payment_id) throw new AppError("Missing refund entity", 400);
+            const gatewayPayment = await razorpay.fetchRazorpayPayment(entity.payment_id);
+            if (!gatewayPayment || !["captured", "refunded"].includes(gatewayPayment.status)) {
+                throw new AppError("Refund webhook could not be reconciled with payment state", 409);
+            }
+            const refunds = await razorpay.fetchRefundsForPayment(entity.payment_id);
+            const items = Array.isArray(refunds && refunds.items) ? refunds.items : [];
+            const gatewayRefund = items.find((refund) => refund.id === entity.id && refund.status === "processed");
+            if (!gatewayRefund) {
+                throw new AppError("Refund webhook could not be reconciled with a processed gateway refund", 409);
+            }
             const result = await paymentState.markRefundProcessed({
-                refundId: entity.id,
+                refundId: gatewayRefund.id,
                 razorpayPaymentId: entity.payment_id,
-                amount: entity.amount !== undefined ? Number(entity.amount) : undefined,
+                amount: Number(gatewayRefund.amount),
                 eventId: event.event_id
             });
-            return { ignored: Boolean(result.ignored), idempotent: Boolean(result.idempotent) };
+            return {
+                ignored: Boolean(result.ignored),
+                idempotent: Boolean(result.idempotent),
+                pending: Boolean(result.pending)
+            };
         }
         case "refund.failed": {
             const entity = payload.refund && payload.refund.entity;
@@ -250,6 +330,44 @@ const processWebhookEvent = async (event) => {
         default:
             return { ignored: true };
     }
+};
+
+const claimWebhookEvent = async ({ eventId, eventName }) => {
+    const owner = crypto.randomUUID();
+    const now = new Date();
+    const leaseExpiresAt = new Date(now.getTime() + WEBHOOK_LEASE_MS);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+        const claimed = await WebhookEvent.findOneAndUpdate(
+            {
+                eventId,
+                state: { $in: ["received", "failed"] },
+                $or: [{ availableAt: { $lte: now } }, { availableAt: { $exists: false } }]
+            },
+            {
+                $set: { state: "processing", leaseOwner: owner, leaseExpiresAt, availableAt: leaseExpiresAt, lastError: null },
+                $inc: { attempts: 1 },
+                $push: { history: { at: now, action: "claimed", detail: owner } }
+            },
+            { returnDocument: "after" }
+        );
+        if (claimed) return { claimed, owner };
+        if (attempt === 0) {
+            try {
+                const created = await WebhookEvent.create({
+                    eventId,
+                    event: eventName,
+                    state: "received",
+                    attempts: 0,
+                    availableAt: now,
+                    history: [{ at: now, action: "received" }]
+                });
+                if (created) continue;
+            } catch (error) {
+                if (!(error && error.code === 11000)) throw error;
+            }
+        }
+    }
+    return { claimed: null, owner };
 };
 
 const handleWebhook = async (req, res, next) => {
@@ -269,29 +387,54 @@ const handleWebhook = async (req, res, next) => {
         const eventId = event.event_id || event.id;
         if (!eventId || !event.event) throw new AppError("Missing webhook event fields", 400);
 
-        let eventDoc;
-        try {
-            eventDoc = await WebhookEvent.create({ eventId: String(eventId), event: String(event.event) });
-        } catch (error) {
-            if (error && error.code === 11000) {
+        const { claimed, owner } = await claimWebhookEvent({ eventId: String(eventId), eventName: String(event.event) });
+        if (!claimed) {
+            const existing = await WebhookEvent.findOne({ eventId: String(eventId) }).lean();
+            if (existing && existing.state === "processed") {
                 return res.status(200).json({ received: true, duplicate: true });
             }
-            throw error;
+            return res.status(409).json({ received: true, busy: true });
         }
 
         try {
             const outcome = await processWebhookEvent(event);
-            await WebhookEvent.updateOne(
-                { _id: eventDoc._id },
-                { $set: { status: "processed", processedAt: new Date() } }
+            const updated = await WebhookEvent.updateOne(
+                { _id: claimed._id, leaseOwner: owner, state: "processing" },
+                {
+                    $set: {
+                        state: "processed",
+                        processedAt: new Date(),
+                        outcome,
+                        lastError: null,
+                        leaseOwner: null,
+                        leaseExpiresAt: null,
+                        availableAt: null
+                    },
+                    $push: { history: { at: new Date(), action: "processed" } }
+                }
             );
+            if (!updated.matchedCount) return res.status(409).json({ received: true, busy: true });
             return res.status(200).json({ received: true, event: event.event, ...outcome });
         } catch (error) {
-            await WebhookEvent.deleteOne({ _id: eventDoc._id });
-            if (error && [403, 404, 409].includes(error.statusCode)) {
-                return res.status(200).json({ received: true, ignored: true, reason: error.message });
-            }
-            throw error;
+            const availableAt = new Date(Date.now() + WEBHOOK_RETRY_DELAY_MS);
+            await WebhookEvent.updateOne(
+                { _id: claimed._id, leaseOwner: owner, state: "processing" },
+                {
+                    $set: {
+                        state: "failed",
+                        availableAt,
+                        lastError: String(error.message || error).slice(0, 500),
+                        leaseOwner: null,
+                        leaseExpiresAt: null
+                    },
+                    $push: { history: { at: new Date(), action: "failed", detail: String(error.message || error).slice(0, 500) } }
+                }
+            );
+            return res.status(error.statusCode >= 500 ? error.statusCode : 500).json({
+                received: false,
+                retryable: true,
+                message: error.message || "Webhook processing failed"
+            });
         }
     } catch (error) {
         next(error);
@@ -300,60 +443,22 @@ const handleWebhook = async (req, res, next) => {
 
 const createRefund = async (req, res, next) => {
     try {
-        razorpay.assertApiConfig();
-        const order = await Order.findById(req.body.orderId);
-        if (!order) throw new AppError("Order not found", 404);
-        if (order.paymentStatus !== "Paid") throw new AppError("Only paid orders can be refunded", 409);
-
-        const payment = await Payment.findOne({ order: order._id, status: "captured" }).sort({ capturedAt: -1 });
-        if (!payment || !payment.razorpayPaymentId) throw new AppError("No captured payment found for this order", 409);
-        if (String(payment.user) !== String(order.user)) throw new AppError("Payment ownership mismatch", 409);
-        if (["pending", "processed"].includes(payment.refundStatus)) {
-            throw new AppError("Refund already requested for this order", 409);
-        }
-
-        const refund = await razorpay.createRazorpayRefund({
-            paymentId: payment.razorpayPaymentId,
-            notes: { cartlyOrderId: order._id.toString(), reason: req.body.reason || "" }
+        const result = await refundService.initiateRefund({
+            orderId: req.body.orderId,
+            reason: req.body.reason,
+            requestedBy: req.user._id
         });
-        if (!refund || !refund.id) throw new AppError("Payment gateway did not return a refund", 502);
-
-        const session = await mongoose.startSession();
-        try {
-            await session.withTransaction(async () => {
-                const updated = await Payment.findOneAndUpdate(
-                    { _id: payment._id, refundStatus: { $nin: ["pending", "processed"] } },
-                    {
-                        $set: {
-                            refundId: refund.id,
-                            refundStatus: "pending",
-                            refundRequestedAt: new Date(),
-                            refundFailureReason: null
-                        }
-                    },
-                    { returnDocument: 'after', session }
-                );
-                if (!updated) throw new AppError("Refund already requested for this order", 409);
-                const updatedOrder = await Order.findOneAndUpdate(
-                    { _id: order._id, paymentStatus: "Paid" },
-                    { $set: { paymentStatus: "RefundPending" } },
-                    { returnDocument: 'after', session }
-                );
-                if (!updatedOrder) throw new AppError("Order is no longer eligible for refund", 409);
-            });
-        } finally {
-            await session.endSession();
-        }
-
-        return res.status(202).json({
-            success: true,
-            message: "Refund initiated. Final status is confirmed by Razorpay webhook.",
-            orderId: String(order._id),
-            paymentStatus: "RefundPending",
-            refund: { id: refund.id, status: "pending", amount: payment.amount, currency: payment.currency }
-        });
+        return res.status(202).json(result);
     } catch (error) {
-        if (error && error.code === 11000) throw new AppError("Refund already requested for this order", 409);
+        next(error);
+    }
+};
+
+const reconcileRefund = async (req, res, next) => {
+    try {
+        const result = await refundService.reconcileRefund({ orderId: req.body.orderId });
+        return res.status(200).json(result);
+    } catch (error) {
         next(error);
     }
 };
@@ -368,6 +473,7 @@ const getPaymentStatus = async (req, res, next) => {
             success: true,
             orderId: String(order._id),
             paymentStatus: order.paymentStatus,
+            cancellationRequested: Boolean(order.cancellationRequested),
             payments: payments.map(publicPayment)
         });
     } catch (error) {
@@ -375,4 +481,11 @@ const getPaymentStatus = async (req, res, next) => {
     }
 };
 
-module.exports = { createPaymentOrder, verifyPayment, handleWebhook, createRefund, getPaymentStatus };
+module.exports = {
+    createPaymentOrder,
+    verifyPayment,
+    handleWebhook,
+    createRefund,
+    reconcileRefund,
+    getPaymentStatus
+};
