@@ -85,6 +85,95 @@ export async function renderProductPage(root, { params }) {
 
   setStatus(status, 'success', 'Product loaded.');
 
+  if (isAuthenticated()) {
+    const cartButton = content.querySelector('[data-action="add-cart"]');
+    const wishlistButton = content.querySelector('[data-action="wishlist"]');
+    const quantityInput = content.querySelector('.quantity-input');
+    const canBuy = Number(product.stock) > 0;
+    const idOf = (entry) => (typeof entry === 'string' ? entry : entry && entry._id);
+    let inWishlist = false;
+    let wishlistProductId = '';
+    let actionBusy = false;
+
+    const updateWishlistButton = () => {
+      if (wishlistButton) wishlistButton.textContent = inWishlist ? 'Remove from wishlist' : 'Add to wishlist';
+    };
+
+    const setActionBusy = (value) => {
+      actionBusy = value;
+      [cartButton, wishlistButton, quantityInput].forEach((field) => {
+        if (field) field.disabled = value || (field === cartButton && !canBuy);
+      });
+      if (cartButton) cartButton.textContent = value ? 'Adding…' : 'Add to cart';
+    };
+
+    try {
+      const { wishlist } = await getWishlist();
+      const found = (wishlist.products || []).find((entry) => String(idOf(entry)) === String(product._id));
+      inWishlist = Boolean(found);
+      wishlistProductId = found ? String(idOf(found)) : '';
+    } catch (_) {
+      inWishlist = false;
+    }
+    updateWishlistButton();
+
+    if (cartButton) {
+      cartButton.addEventListener('click', async () => {
+        if (actionBusy || !canBuy) return;
+        const quantity = Number(quantityInput && quantityInput.value);
+        if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000) {
+          setStatus(status, 'error', 'Quantity must be between 1 and 1000');
+          return;
+        }
+        if (quantity > Number(product.stock)) {
+          setStatus(status, 'error', `Only ${product.stock} available`);
+          return;
+        }
+
+        setActionBusy(true);
+        setStatus(status, 'info', 'Adding to cart…');
+        try {
+          await addToCart(product.product_code, quantity);
+          setStatus(status, 'success', 'Added to cart.');
+        } catch (error) {
+          setStatus(status, 'error', error && error.message ? error.message : 'Unable to add to cart');
+        } finally {
+          setActionBusy(false);
+        }
+      });
+    }
+
+    if (wishlistButton) {
+      wishlistButton.addEventListener('click', async () => {
+        if (actionBusy) return;
+        setActionBusy(true);
+        setStatus(status, 'info', inWishlist ? 'Removing from wishlist…' : 'Adding to wishlist…');
+
+        try {
+          if (inWishlist) {
+            await removeFromWishlist(wishlistProductId);
+            inWishlist = false;
+            wishlistProductId = '';
+            setStatus(status, 'success', 'Removed from wishlist.');
+          } else {
+            const result = await addToWishlist(product.product_code);
+            const found = ((result.wishlist && result.wishlist.products) || []).find(
+              (entry) => String(idOf(entry)) === String(product._id)
+            );
+            inWishlist = true;
+            wishlistProductId = found ? String(idOf(found)) : '';
+            setStatus(status, 'success', 'Added to wishlist.');
+          }
+          updateWishlistButton();
+        } catch (error) {
+          setStatus(status, 'error', error && error.message ? error.message : 'Unable to update wishlist');
+        } finally {
+          setActionBusy(false);
+        }
+      });
+    }
+  }
+
   const relatedRoot = content.querySelector('.related-content');
   try {
     const { products } = await getRelatedProducts(productCode);
