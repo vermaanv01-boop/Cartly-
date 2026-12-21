@@ -394,7 +394,7 @@ test('WEBHOOK: failed events never mark an order Paid and retries do not deduct 
   assert.match(failedPayment.failureReason, /Insufficient funds/);
 
   const retry = await createCheckout(buyer.token, order._id);
-  assert.equal(retry.status, 201);
+  assert.equal(retry.status, 201, JSON.stringify(retry.body));
   assert.notEqual(retry.body.razorpayOrderId, first.body.razorpayOrderId);
   assert.equal((await Product.findOne({ product_code: productCode })).stock, stockAfterOrder);
   assert.equal(await Order.countDocuments({ user: buyer.user._id }), 1);
