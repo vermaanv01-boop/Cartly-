@@ -95,6 +95,7 @@ app.use('/cart', cartRoutes);
 app.use('/order', orderRoutes);
 app.use('/category', categoryRoutes);
 app.use('/wishlist', wishlistRoutes);
+app.use('/payment', paymentRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
