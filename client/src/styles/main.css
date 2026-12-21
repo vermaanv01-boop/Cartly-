@@ -411,4 +411,12 @@ a {
   .card {
     padding: 18px;
   }
+
+  .product-detail-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .product-detail-image {
+    height: 260px;
+  }
 }
