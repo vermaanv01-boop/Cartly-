@@ -255,6 +255,11 @@ const paymentRefundRules = [
     handleValidation
 ];
 
+const paymentReconcileRules = [
+    body('orderId').custom(isObjectId).withMessage('Invalid orderId'),
+    handleValidation
+];
+
 const paymentOrderIdParamRules = [param('orderId').custom(isObjectId).withMessage('Invalid orderId'), handleValidation];
 
 module.exports = {
