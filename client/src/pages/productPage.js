@@ -99,12 +99,14 @@ export async function renderProductPage(root, { params }) {
       if (wishlistButton) wishlistButton.textContent = inWishlist ? 'Remove from wishlist' : 'Add to wishlist';
     };
 
-    const setActionBusy = (value) => {
+    const setActionBusy = (value, busyLabel = '') => {
       actionBusy = value;
       [cartButton, wishlistButton, quantityInput].forEach((field) => {
         if (field) field.disabled = value || (field === cartButton && !canBuy);
       });
-      if (cartButton) cartButton.textContent = value ? 'Adding…' : 'Add to cart';
+      if (cartButton) cartButton.textContent = value && busyLabel ? busyLabel : 'Add to cart';
+      if (wishlistButton && value && busyLabel) wishlistButton.textContent = 'Working…';
+      if (wishlistButton && !value) updateWishlistButton();
     };
 
     try {
