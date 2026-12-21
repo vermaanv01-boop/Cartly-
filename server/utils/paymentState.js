@@ -2,6 +2,9 @@ const mongoose = require("mongoose");
 const AppError = require("./AppError");
 const Payment = require("../models/paymentModel");
 const Order = require("../models/orderModel");
+const settlement = require("../services/orderSettlementService");
+
+const SETTLED_ORDER_STATUSES = ["Paid", "RefundPending", "Refunded", "RefundRequired"];
 
 const runInTransaction = async (fn) => {
     const session = await mongoose.startSession();
@@ -37,7 +40,9 @@ const markCaptured = async ({ orderId, razorpayOrderId, razorpayPaymentId, amoun
             if (typeof amount === "number" && payment.amount !== amount) {
                 throw new AppError("Payment amount does not match the stored order amount", 409);
             }
-            if (payment.refundStatus !== "none") throw new AppError("Payment has already been refunded", 409);
+            if (["reserved", "pending", "processed"].includes(payment.refundStatus)) {
+                return { payment, ignored: true };
+            }
 
             if (payment.status === "captured") {
                 const order = await Order.findById(payment.order).session(session);
@@ -64,18 +69,40 @@ const markCaptured = async ({ orderId, razorpayOrderId, razorpayPaymentId, amoun
             const captured = await Payment.findOneAndUpdate(
                 { _id: payment._id, status: { $ne: "captured" } },
                 update,
-                { returnDocument: 'after', session }
+                { returnDocument: "after", session }
             );
             if (!captured) return duplicateCaptured({ orderId, razorpayPaymentId });
 
-            const order = await Order.findOneAndUpdate(
-                { _id: payment.order, paymentStatus: { $ne: "Paid" }, status: { $nin: ["Cancelled", "Delivered"] } },
+            const eligibleOrder = await Order.findOneAndUpdate(
+                {
+                    _id: payment.order,
+                    paymentStatus: { $nin: SETTLED_ORDER_STATUSES },
+                    status: { $nin: ["Cancelled", "Delivered"] }
+                },
                 { $set: { paymentStatus: "Paid" } },
-                { returnDocument: 'after', session }
+                { returnDocument: "after", session }
             );
-            if (!order) throw new AppError("Order is no longer eligible for payment", 409);
 
-            return { payment: captured, order, idempotent: false };
+            if (eligibleOrder) return { payment: captured, order: eligibleOrder, idempotent: false };
+
+            const currentOrder = await Order.findById(payment.order).session(session);
+            if (currentOrder && SETTLED_ORDER_STATUSES.includes(currentOrder.paymentStatus)) {
+                return { payment: captured, order: currentOrder, idempotent: true };
+            }
+
+            await Payment.updateOne(
+                { _id: payment._id },
+                { $set: { captureResolution: "refund_required" } },
+                { session }
+            );
+            await Order.updateOne(
+                { _id: payment.order, paymentStatus: { $nin: ["Refunded", "RefundPending"] } },
+                { $set: { paymentStatus: "RefundRequired" } },
+                { session }
+            );
+            const updatedPayment = await Payment.findById(payment._id).session(session);
+            const updatedOrder = await Order.findById(payment.order).session(session);
+            return { payment: updatedPayment, order: updatedOrder, captureResolution: "refund_required" };
         });
     } catch (error) {
         if (error && (error.code === 11000 || error.code === 112)) {
@@ -117,7 +144,7 @@ const markFailed = async ({ razorpayOrderId, razorpayPaymentId, reason, eventId 
             const updated = await Payment.findOneAndUpdate(
                 { _id: payment._id, status: { $ne: "captured" } },
                 update,
-                { returnDocument: 'after', session }
+                { returnDocument: "after", session }
             );
             return { payment: updated || payment, ignored: !updated };
         });
@@ -139,13 +166,35 @@ const findRefundPayment = async ({ refundId, razorpayPaymentId }, session) => {
     return null;
 };
 
+const recordRefundObservation = async ({ payment, refundId, razorpayPaymentId, amount, eventId }) => runInTransaction(async (session) => {
+    const updated = await Payment.findOneAndUpdate(
+        { _id: payment._id },
+        {
+            $set: {
+                pendingRefundObservation: {
+                    refundId: refundId || null,
+                    paymentId: razorpayPaymentId || null,
+                    amount: typeof amount === "number" ? amount : null,
+                    eventId: eventId || null,
+                    receivedAt: new Date(),
+                    reconciled: false
+                }
+            }
+        },
+        { returnDocument: "after", session }
+    );
+    return { payment: updated, pending: true };
+});
+
 const markRefundProcessed = async ({ refundId, razorpayPaymentId, amount, eventId }) => {
     try {
         return await runInTransaction(async (session) => {
             const payment = await findRefundPayment({ refundId, razorpayPaymentId }, session);
             if (!payment) throw new AppError("Payment record not found for refund", 404);
             if (payment.refundStatus === "processed") return { payment, idempotent: true };
-            if (payment.status !== "captured") return { payment, ignored: true };
+            if (payment.status !== "captured") {
+                return recordRefundObservation({ payment, refundId, razorpayPaymentId, amount, eventId });
+            }
             if (payment.refundStatus === "pending" && refundId && payment.refundId !== refundId) {
                 return { payment, ignored: true };
             }
@@ -157,25 +206,30 @@ const markRefundProcessed = async ({ refundId, razorpayPaymentId, amount, eventI
                 $set: {
                     refundId: refundId || payment.refundId,
                     refundStatus: "processed",
+                    refundGatewayStatus: "processed",
                     refundedAt: new Date(),
-                    refundFailureReason: null
+                    refundFailureReason: null,
+                    captureResolution: "resolved",
+                    "pendingRefundObservation.reconciled": true
                 }
             };
             if (eventId) update.$addToSet = { webhookEventIds: eventId };
 
             const updated = await Payment.findOneAndUpdate(
-                { _id: payment._id, refundStatus: { $ne: "processed" } },
+                { _id: payment._id, refundStatus: { $nin: ["processed", "reserved"] } },
                 update,
-                { returnDocument: 'after', session }
+                { returnDocument: "after", session }
             );
             if (!updated) return { payment, ignored: true };
 
-            const order = await Order.findOneAndUpdate(
-                { _id: payment.order, paymentStatus: { $in: ["Paid", "RefundPending"] } },
+            await Order.updateOne(
+                { _id: payment.order, paymentStatus: { $in: ["Paid", "RefundPending", "RefundRequired"] } },
                 { $set: { paymentStatus: "Refunded" } },
-                { returnDocument: 'after', session }
+                { session }
             );
-            return { payment: updated, order, idempotent: false };
+            await settlement.completeCancellationIfRequested(payment.order, session);
+
+            return { payment: updated, idempotent: false };
         });
     } catch (error) {
         if (error && (error.code === 11000 || error.code === 112)) {
@@ -185,6 +239,24 @@ const markRefundProcessed = async ({ refundId, razorpayPaymentId, amount, eventI
         throw error;
     }
 };
+
+const applyPendingRefundObservation = ({ razorpayPaymentId, refundId, amount, eventId }) => runInTransaction(async (session) => {
+    const payment = razorpayPaymentId ? await Payment.findOne({ razorpayPaymentId }).session(session) : null;
+    if (!payment || !payment.pendingRefundObservation || payment.pendingRefundObservation.reconciled) {
+        return { applied: false };
+    }
+    if (payment.status !== "captured" || ["processed", "reserved", "pending"].includes(payment.refundStatus)) {
+        return { applied: false };
+    }
+    const observation = payment.pendingRefundObservation;
+    const result = await markRefundProcessed({
+        refundId: observation.refundId || refundId,
+        razorpayPaymentId: observation.paymentId || razorpayPaymentId,
+        amount: observation.amount === null ? undefined : observation.amount,
+        eventId: observation.eventId || eventId
+    });
+    return { applied: Boolean(result.idempotent || result.payment), result };
+});
 
 const markRefundFailed = async ({ refundId, razorpayPaymentId, reason, eventId }) => {
     try {
@@ -197,6 +269,7 @@ const markRefundFailed = async ({ refundId, razorpayPaymentId, reason, eventId }
             const update = {
                 $set: {
                     refundStatus: "failed",
+                    refundGatewayStatus: "failed",
                     refundFailureReason: String(reason || "Refund failed").slice(0, 500)
                 }
             };
@@ -205,16 +278,13 @@ const markRefundFailed = async ({ refundId, razorpayPaymentId, reason, eventId }
             const updated = await Payment.findOneAndUpdate(
                 { _id: payment._id, refundStatus: "pending" },
                 update,
-                { returnDocument: 'after', session }
+                { returnDocument: "after", session }
             );
             if (!updated) return { payment, ignored: true };
 
-            const order = await Order.findOneAndUpdate(
-                { _id: payment.order, paymentStatus: "RefundPending" },
-                { $set: { paymentStatus: "Paid" } },
-                { returnDocument: 'after', session }
-            );
-            return { payment: updated, order, idempotent: false };
+            const restoredStatus = payment.captureResolution === "refund_required" ? "RefundRequired" : "Paid";
+            await settlement.clearCancellationRequest(payment.order, session, restoredStatus);
+            return { payment: updated, idempotent: false };
         });
     } catch (error) {
         if (error && (error.code === 11000 || error.code === 112)) {
@@ -225,4 +295,10 @@ const markRefundFailed = async ({ refundId, razorpayPaymentId, reason, eventId }
     }
 };
 
-module.exports = { markCaptured, markFailed, markRefundProcessed, markRefundFailed };
+module.exports = {
+    markCaptured,
+    markFailed,
+    markRefundProcessed,
+    markRefundFailed,
+    applyPendingRefundObservation
+};
