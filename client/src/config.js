@@ -10,3 +10,4 @@ const base = String(configured || (meta && meta.content) || '').trim().replace(/
 
 export const API_BASE_URL = base;
 export const TOKEN_STORAGE_KEY = 'cartlyToken';
+export const USER_STORAGE_KEY = 'cartlyUser';
