@@ -54,6 +54,7 @@ const reserveRefund = ({ orderId, reason, requestedBy }) => runInTransaction(asy
         {
             $set: {
                 refundStatus: "reserved",
+                refundLock: String(order._id),
                 refundRequestId: requestId,
                 refundIdempotencyKey: idempotencyKey,
                 refundReceipt: receipt,
