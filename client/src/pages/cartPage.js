@@ -90,7 +90,8 @@ export async function renderCartPage(root) {
     try {
       let result;
       if (action === 'update') {
-        const input = content.querySelector(`[data-quantity="${CSS.escape(button.dataset.code)}"]`);
+        const input = Array.from(content.querySelectorAll('[data-quantity]'))
+          .find((field) => field.dataset.quantity === button.dataset.code);
         const quantity = Number(input && input.value);
         if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000) {
           throw new Error('Quantity must be between 1 and 1000');
