@@ -11,16 +11,17 @@ export function createPaymentPanel(root, options = {}) {
     busy: false,
     settled: false,
     token: options.token || '',
+    orderId: options.orderId || '',
     idempotencyKey: options.idempotencyKey || null
   };
 
   root.innerHTML = `
     <form class="payment-form" novalidate>
-      <label>
+      <label class="${state.orderId ? 'hidden' : ''}">
         Cartly order id
         <input type="text" name="orderId" placeholder="Order id" autocomplete="off" required />
       </label>
-      <label>
+      <label class="${state.token ? 'hidden' : ''}">
         JWT access token
         <input type="password" name="token" placeholder="Bearer token" autocomplete="off" required />
       </label>
@@ -35,6 +36,7 @@ export function createPaymentPanel(root, options = {}) {
   const button = root.querySelector('.pay-button');
   const status = root.querySelector('.status-message');
   tokenInput.value = state.token;
+  orderInput.value = state.orderId;
 
   const setStatus = (kind, text) => {
     status.className = `status-message ${kind}`;
@@ -53,8 +55,11 @@ export function createPaymentPanel(root, options = {}) {
     try {
       const result = await getPaymentStatus(orderId, token);
       setStatus(result.paymentStatus === 'Paid' ? 'success' : kind, `Order payment status: ${result.paymentStatus}.`);
+      if (options.onSettled) await options.onSettled(result);
+      return result;
     } catch (error) {
       setStatus('error', `Unable to refresh payment status: ${error.message}`);
+      return null;
     }
   };
 
@@ -65,7 +70,7 @@ export function createPaymentPanel(root, options = {}) {
     const orderId = orderInput.value.trim();
     const token = tokenInput.value.trim();
     if (!orderId || !token) {
-      setStatus('error', 'Enter an order id and JWT token to continue.');
+      setStatus('error', 'Sign in and provide an order id to continue.');
       return;
     }
 
