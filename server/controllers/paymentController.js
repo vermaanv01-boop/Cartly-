@@ -322,6 +322,7 @@ const processWebhookEvent = async (event) => {
             const result = await paymentState.markRefundFailed({
                 refundId: entity.id,
                 razorpayPaymentId: entity.payment_id,
+                razorpayOrderId: entity.order_id,
                 reason: entity.failure_reason || "Refund failed",
                 eventId: event.event_id
             });
