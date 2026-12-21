@@ -65,6 +65,15 @@ export async function renderProductPage(root, { params }) {
             <span class="pill ${stockClass}">${stockText}</span>
           </div>
           <a class="button" href="#/products">Continue shopping</a>
+          ${isAuthenticated()
+            ? `<div class="product-actions">
+                 <input class="quantity-input" type="number" min="1" max="${Number(product.stock) || 1}" value="1" aria-label="Quantity" />
+                 <button type="button" class="button" data-action="add-cart" ${product.stock <= 0 ? 'disabled' : ''}>Add to cart</button>
+                 <button type="button" class="button secondary" data-action="wishlist">Wishlist</button>
+               </div>`
+            : `<div class="actions">
+                 <a class="button secondary" href="#/login?next=${encodeURIComponent(`/product/${productCode}`)}">Sign in to buy</a>
+               </div>`}
         </div>
       </div>
       <div class="related-products">
