@@ -12,6 +12,18 @@ const toQuery = (values) => {
   return params.toString();
 };
 
+const paymentPillClass = (status) => {
+  if (status === 'Paid' || status === 'Refunded') return 'success';
+  if (status === 'Unpaid' || status === 'RefundPending') return 'warning';
+  return 'error';
+};
+
+const orderPillClass = (status) => {
+  if (status === 'Cancelled') return 'error';
+  if (status === 'Delivered') return 'success';
+  return 'info';
+};
+
 export async function renderOrdersPage(root, { params, navigate }) {
   const state = { ...params };
   root.innerHTML = `
@@ -19,14 +31,15 @@ export async function renderOrdersPage(root, { params, navigate }) {
       <div class="page-header">
         <div>
           <h1>Orders</h1>
-          <p class="muted">Track your orders, payment status, and details.</p>
+          <p class="muted">Track order progress and payment status separately. Statuses shown are from the server.</p>
         </div>
+        <div class="actions"><button type="button" class="button secondary small" data-action="refresh">Refresh</button></div>
       </div>
       <form class="filter-form orders-filter" novalidate>
         <label>
           Order status
           <select name="status">
-            ${orderStatuses.map((value) => `<option value="${value}"${state.status === value ? ' selected' : ''}>${value || 'All statuses'}</option>`).join('')}
+            ${orderStatuses.map((value) => `<option value="${value}"${state.status === value ? ' selected' : ''}>${value || 'All order statuses'}</option>`).join('')}
           </select>
         </label>
         <label>
@@ -47,6 +60,7 @@ export async function renderOrdersPage(root, { params, navigate }) {
   const status = root.querySelector('.status-message');
   const content = root.querySelector('.orders-content');
   const pagination = root.querySelector('.pagination');
+  const refreshBtn = root.querySelector('[data-action="refresh"]');
 
   const load = async () => {
     setStatus(status, 'info', 'Loading orders...');
@@ -60,7 +74,7 @@ export async function renderOrdersPage(root, { params, navigate }) {
 
       if (!orders.length) {
         content.innerHTML = `
-          <div class="state-message info">No orders found.</div>
+          <div class="state-message info">No orders found for the selected filters.</div>
           <div class="actions"><a class="button" href="#/products">Start shopping</a></div>
         `;
       } else {
@@ -70,15 +84,18 @@ export async function renderOrdersPage(root, { params, navigate }) {
               const items = Array.isArray(order.items) ? order.items : [];
               const count = items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
               const summary = items.slice(0, 2).map((item) => `${item.name || 'Item'} x ${Number(item.quantity) || 0}`).join(', ');
+              const paymentStatus = order.paymentStatus || 'Unpaid';
+              const orderStatus = order.status || 'Pending';
               return `
               <article class="order-row">
                 <div>
                   <h3><a href="#/order/${encodeURIComponent(order._id)}">Order ${escapeHtml(order._id)}</a></h3>
                   <p class="muted">Placed ${formatDate(order.placedAt || order.createdAt)}</p>
                   <p class="muted small-note">${count} item${count === 1 ? '' : 's'}${summary ? `: ${escapeHtml(summary)}${items.length > 2 ? '...' : ''}` : ''}</p>
+                  ${order.cancellationRequested ? '<p class="small-note warning-text">Cancellation/refund requested; awaiting backend confirmation.</p>' : ''}
                 </div>
-                <span class="pill ${order.status === 'Cancelled' ? 'error' : 'success'}">${escapeHtml(order.status)}</span>
-                <span class="pill ${order.paymentStatus === 'Paid' ? 'success' : order.paymentStatus === 'Unpaid' ? 'warning' : 'error'}">Payment: ${escapeHtml(order.paymentStatus)}</span>
+                <span class="pill ${orderPillClass(orderStatus)}">Order: ${escapeHtml(orderStatus)}</span>
+                <span class="pill ${paymentPillClass(paymentStatus)}">Payment: ${escapeHtml(paymentStatus)}</span>
                 <strong>${formatPrice(order.totalAmount)}</strong>
                 <a class="button small" href="#/order/${encodeURIComponent(order._id)}">View details</a>
               </article>
@@ -98,8 +115,10 @@ export async function renderOrdersPage(root, { params, navigate }) {
       `;
       state.page = String(pageInfo.page);
     } catch (error) {
-      content.innerHTML = '<div class="state-message error" role="alert">Unable to load orders.</div>';
-      setStatus(status, 'error', error && error.message ? error.message : 'Unable to load orders');
+      const message = error && error.status === 401 ? 'Your session expired. Please sign in again.' : (error && error.message ? error.message : 'Unable to load orders');
+      content.innerHTML = `<div class="state-message error" role="alert">${escapeHtml(message)}</div>`;
+      setStatus(status, 'error', message);
+      if (error && error.status === 401) navigate(`/login?next=${encodeURIComponent('/orders')}`);
     }
   };
 
@@ -121,6 +140,8 @@ export async function renderOrdersPage(root, { params, navigate }) {
     state.page = button.dataset.page;
     goWithState();
   });
+
+  refreshBtn.addEventListener('click', () => { load(); });
 
   await load();
 }
