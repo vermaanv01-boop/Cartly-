@@ -7,7 +7,8 @@ const links = [
   { path: '/products', label: 'Products' },
   { path: '/cart', label: 'Cart' },
   { path: '/wishlist', label: 'Wishlist' },
-  { path: '/pay', label: 'Pay' }
+  { path: '/pay', label: 'Pay' },
+  { path: '/profile', label: 'Profile', requiresAuth: true }
 ];
 
 export function createHeader(root, { navigate }) {
