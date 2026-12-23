@@ -1,16 +1,23 @@
 import { clearCart, getCart, removeCartItem, updateCartItem } from '../services/cart.js';
-import { escapeHtml, formatPrice, setStatus } from '../ui.js';
+import { escapeHtml, formatPrice, safeImageUrl, setStatus } from '../ui.js';
 
 const errorText = (error) => {
   const base = error && error.message ? error.message : 'Unable to update cart';
-  return error && error.details && error.details.available !== undefined ? `${base}: ${error.details.available} available` : base;
+  return error && error.details && error.details.available !== undefined
+    ? `${base}. Available: ${error.details.available}.`
+    : base;
 };
 
-export async function renderCartPage(root) {
+export async function renderCartPage(root, { navigate } = {}) {
   root.innerHTML = `
     <section class="card">
-      <h1>Your cart</h1>
-      <div class="status-message info" role="status" aria-live="polite">Loading cart…</div>
+      <div class="page-header">
+        <div>
+          <h1>Your cart</h1>
+          <p class="muted">Review items, update quantities, and proceed to checkout.</p>
+        </div>
+      </div>
+      <div class="status-message info" role="status" aria-live="polite">Loading cart...</div>
       <div class="cart-content"></div>
     </section>
   `;
@@ -19,6 +26,10 @@ export async function renderCartPage(root) {
   const content = root.querySelector('.cart-content');
   let cart = { items: [], totalAmount: 0 };
   let busy = false;
+
+  const notifyCartChanged = () => {
+    if (globalThis.window) globalThis.window.dispatchEvent(new CustomEvent('cartly:cart-changed'));
+  };
 
   const render = () => {
     if (!cart.items.length) {
@@ -29,35 +40,68 @@ export async function renderCartPage(root) {
       return;
     }
 
+    const hasIssues = cart.items.some((item) => {
+      const p = item.product || {};
+      return (Number(p.stock) || 0) <= 0 || Number(item.quantity) > (Number(p.stock) || 0);
+    });
+
     content.innerHTML = `
       <div class="cart-list">
         ${cart.items.map((item) => {
           const product = item.product || {};
-          const max = Math.min(Number(product.stock) || 0, 1000);
+          const stock = Math.max(0, Number(product.stock) || 0);
+          const max = Math.min(stock || 0, 1000);
           const href = `#/product/${encodeURIComponent(product.product_code || '')}`;
+          const image = safeImageUrl((product.images || [])[0]);
+          const outOfStock = stock <= 0;
+          const overStock = !outOfStock && Number(item.quantity) > stock;
           return `
             <article class="cart-row" data-code="${escapeHtml(product.product_code || '')}">
+              <a class="cart-thumb-link" href="${href}" aria-label="View ${escapeHtml(product.name || 'product')}">
+                ${image ? `<img class="cart-thumb" src="${escapeHtml(image)}" alt="${escapeHtml(product.name || 'Product')}" loading="lazy" />` : '<div class="cart-thumb placeholder">No image</div>'}
+              </a>
               <div>
                 <h3><a href="${href}">${escapeHtml(product.name || 'Product')}</a></h3>
                 <p class="muted">${escapeHtml(product.product_code || '')}</p>
+                ${outOfStock ? '<p class="field-error">Out of stock. Remove this item to proceed.</p>' : ''}
+                ${overStock ? `<p class="field-error">Only ${stock} available. Update quantity.</p>` : ''}
+                ${!outOfStock && !overStock ? `<p class="muted small-note">${stock} in stock</p>` : ''}
               </div>
               <div>
                 <label class="quantity-label">Quantity
-                  <input type="number" min="1" max="${max}" value="${Number(item.quantity)}" data-quantity="${escapeHtml(product.product_code || '')}" />
+                  <input type="number" min="1" max="${Math.max(1, max)}" value="${Number(item.quantity)}" data-quantity="${escapeHtml(product.product_code || '')}" ${outOfStock ? 'disabled' : ''} />
                 </label>
               </div>
-              <strong>${formatPrice(item.price)}</strong>
-              <strong>${formatPrice(Number(item.price) * Number(item.quantity))}</strong>
-              <button type="button" class="button secondary small" data-action="update" data-code="${escapeHtml(product.product_code || '')}">Update</button>
-              <button type="button" class="button secondary small" data-action="remove" data-code="${escapeHtml(product.product_code || '')}">Remove</button>
+              <div class="cart-price">
+                <span class="muted">Price</span>
+                <strong>${formatPrice(item.price)}</strong>
+              </div>
+              <div class="cart-price">
+                <span class="muted">Line total</span>
+                <strong>${formatPrice(Number(item.price) * Number(item.quantity))}</strong>
+              </div>
+              <div class="cart-actions">
+                <button type="button" class="button secondary small" data-action="update" data-code="${escapeHtml(product.product_code || '')}" ${outOfStock ? 'disabled' : ''}>Update</button>
+                <button type="button" class="button secondary small" data-action="remove" data-code="${escapeHtml(product.product_code || '')}">Remove</button>
+              </div>
             </article>
           `;
         }).join('')}
       </div>
       <div class="cart-summary">
-        <strong>Total: ${formatPrice(cart.totalAmount)}</strong>
-        <button type="button" class="button secondary" data-action="clear">Clear cart</button>
+        <div>
+          <p class="muted">Items: ${cart.items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0)}</p>
+          <p class="muted">Prices and availability are confirmed by the server.</p>
+        </div>
+        <div class="cart-summary-right">
+          <strong>Total: ${formatPrice(cart.totalAmount)}</strong>
+          <div class="actions">
+            <button type="button" class="button secondary" data-action="clear">Clear cart</button>
+            <button type="button" class="button" data-action="checkout" ${hasIssues ? 'disabled' : ''}>Checkout</button>
+          </div>
+        </div>
       </div>
+      ${hasIssues ? '<div class="state-message error" role="alert">Resolve out-of-stock or quantity issues before checkout.</div>' : ''}
     `;
   };
 
