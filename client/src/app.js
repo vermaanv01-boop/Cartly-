@@ -8,6 +8,7 @@ import { renderNotFoundPage } from './pages/notFoundPage.js';
 import { renderPaymentPage } from './pages/paymentPage.js';
 import { renderProductPage } from './pages/productPage.js';
 import { renderProductsPage } from './pages/productsPage.js';
+import { renderProfilePage } from './pages/profilePage.js';
 import { renderWishlistPage } from './pages/wishlistPage.js';
 import { createRouter } from './router.js';
 
@@ -16,10 +17,11 @@ const navigate = (...args) => router.navigate(...args);
 
 const routes = [
   { path: '/', render: renderHomePage },
-  { path: '/login', render: (root, location) => renderAuthPage(root, { ...location, mode: 'login', navigate }) },
-  { path: '/register', render: (root, location) => renderAuthPage(root, { ...location, mode: 'register', navigate }) },
+  { path: '/login', guestOnly: true, render: (root, location) => renderAuthPage(root, { ...location, mode: 'login', navigate }) },
+  { path: '/register', guestOnly: true, render: (root, location) => renderAuthPage(root, { ...location, mode: 'register', navigate }) },
   { path: '/products', render: (root, location) => renderProductsPage(root, { ...location, navigate }) },
   { path: '/product/:product_code', render: (root, location) => renderProductPage(root, { ...location, navigate }) },
+  { path: '/profile', requiresAuth: true, render: (root, location) => renderProfilePage(root, { ...location, navigate }) },
   { path: '/cart', requiresAuth: true, render: (root, location) => renderCartPage(root, { ...location, navigate }) },
   { path: '/wishlist', requiresAuth: true, render: (root, location) => renderWishlistPage(root, { ...location, navigate }) },
   { path: '/pay', requiresAuth: true, render: (root, location) => renderPaymentPage(root, { ...location, navigate }) }
