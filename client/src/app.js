@@ -6,6 +6,8 @@ import { renderCartPage } from './pages/cartPage.js';
 import { renderCheckoutPage } from './pages/checkoutPage.js';
 import { renderHomePage } from './pages/homePage.js';
 import { renderNotFoundPage } from './pages/notFoundPage.js';
+import { renderOrderPage } from './pages/orderPage.js';
+import { renderOrdersPage } from './pages/ordersPage.js';
 import { renderPaymentPage } from './pages/paymentPage.js';
 import { renderProductPage } from './pages/productPage.js';
 import { renderProductsPage } from './pages/productsPage.js';
