@@ -80,13 +80,18 @@ export async function renderWishlistPage(root) {
     });
   };
 
-  try {
+  const load = async () => {
     const result = await getWishlist();
     products = Array.isArray(result.wishlist?.products) ? result.wishlist.products : [];
     render();
+    return products;
+  };
+
+  try {
+    await load();
     setStatus(status, 'success', products.length ? 'Wishlist loaded.' : 'Your wishlist is empty.');
   } catch (error) {
-    content.innerHTML = '<div class="state-message error">Unable to load wishlist.</div>';
+    content.innerHTML = '<div class="state-message error" role="alert">Unable to load wishlist.</div>';
     setStatus(status, 'error', error && error.message ? error.message : 'Unable to load wishlist');
     return;
   }
@@ -100,26 +105,29 @@ export async function renderWishlistPage(root) {
 
     setBusy(true);
     try {
-      let result;
       if (action === 'cart') {
         await addToCart(button.dataset.code, 1);
+        notifyCartChanged();
         setStatus(status, 'success', 'Added to cart.');
         render();
         return;
       }
       if (action === 'remove') {
-        result = await removeFromWishlist(button.dataset.id);
+        await removeFromWishlist(button.dataset.id);
       } else if (action === 'clear') {
-        result = await clearWishlist();
+        await clearWishlist();
+      } else {
+        setBusy(false);
+        return;
       }
 
-      products = Array.isArray(result?.wishlist?.products) ? result.wishlist.products : [];
-      render();
-      setStatus(status, 'success', action === 'clear' ? 'Wishlist cleared.' : 'Wishlist updated.');
+      await load();
+      setStatus(status, 'success', action === 'clear' ? 'Wishlist cleared.' : 'Removed from wishlist.');
     } catch (error) {
       setStatus(status, 'error', error && error.message ? error.message : 'Unable to update wishlist');
+      try { await load(); } catch (_) { /* keep current message */ }
     } finally {
-      setBusy(false);
+      if (content.isConnected) setBusy(false);
     }
   });
 }
