@@ -28,8 +28,18 @@ export async function renderProductPage(root, { params }) {
 
   root.innerHTML = `
     <section class="card product-detail">
-      <div class="status-message info" role="status" aria-live="polite">Loading product…</div>
-      <div class="product-detail-content"></div>
+      <div class="status-message info" role="status" aria-live="polite">Loading product...</div>
+      <div class="product-detail-content" aria-busy="true">
+        <div class="product-detail-grid">
+          <div class="skeleton skeleton-detail-image"></div>
+          <div class="product-info">
+            <div class="skeleton skeleton-line short"></div>
+            <div class="skeleton skeleton-line"></div>
+            <div class="skeleton skeleton-line"></div>
+            <div class="skeleton skeleton-line short"></div>
+          </div>
+        </div>
+      </div>
     </section>
   `;
 
@@ -37,53 +47,74 @@ export async function renderProductPage(root, { params }) {
   const content = root.querySelector('.product-detail-content');
 
   if (!productCode) {
+    content.innerHTML = '<div class="state-message error" role="alert">Missing product code.</div>';
     setStatus(status, 'error', 'Missing product code');
     return;
   }
 
   try {
     const { product } = await getProductByCode(productCode);
+    if (!product || product.isActive === false) {
+      throw { status: 404, message: 'Product not found' };
+    }
 
-    const image = safeImageUrl((product.images || [])[0]);
-    const stockClass = product.stock > 0 ? 'success' : 'error';
-    const stockText = product.stock > 0 ? `${product.stock} available` : 'Out of stock';
+    const images = (Array.isArray(product.images) ? product.images : []).map(safeImageUrl).filter(Boolean);
+    const mainImage = images[0] || '';
+    const stock = Number(product.stock) || 0;
+    const stockClass = stock > 0 ? 'success' : 'error';
+    const stockText = stock > 0 ? `${stock} available` : 'Out of stock';
+    const categoryName = product.categoryRef?.name || product.category || 'Uncategorized';
 
     content.innerHTML = `
       <div class="product-detail-grid">
         <div>
-          ${image
-            ? `<img class="product-detail-image" src="${escapeHtml(image)}" alt="${escapeHtml(product.name)}" />`
+          ${mainImage
+            ? `<img class="product-detail-image" src="${escapeHtml(mainImage)}" alt="${escapeHtml(product.name)}" />`
             : '<div class="product-detail-image placeholder">No image available</div>'}
+          ${images.length > 1 ? `
+            <div class="product-thumbs" aria-label="Product images">
+              ${images.map((img, index) => `
+                <button type="button" class="thumb-button${index === 0 ? ' active' : ''}" data-image="${escapeHtml(img)}" aria-label="Show image ${index + 1}">
+                  <img src="${escapeHtml(img)}" alt="" loading="lazy" />
+                </button>
+              `).join('')}
+            </div>
+          ` : ''}
         </div>
         <div class="product-info">
-          <p class="product-code">${escapeHtml(product.product_code)}</p>
-          <h1>${escapeHtml(product.name)}</h1>
-          <p class="muted">${escapeHtml(product.categoryRef?.name || product.category || '')}</p>
-          <p>${escapeHtml(product.description)}</p>
+          <p class="product-code">${escapeHtml(product.product_code || '')}</p>
+          <h1>${escapeHtml(product.name || 'Product')}</h1>
+          <p class="muted">${escapeHtml(categoryName)}</p>
+          <p>${escapeHtml(product.description || 'No description available.')}</p>
           <div class="product-meta">
             <strong>${formatPrice(product.price)}</strong>
             <span class="pill ${stockClass}">${stockText}</span>
           </div>
-          <a class="button" href="#/products">Continue shopping</a>
+          <div class="actions">
+            <a class="button secondary" href="#/products">Continue shopping</a>
+          </div>
           ${isAuthenticated()
             ? `<div class="product-actions">
-                 <input class="quantity-input" type="number" min="1" max="${Number(product.stock) || 1}" value="1" aria-label="Quantity" />
-                 <button type="button" class="button" data-action="add-cart" ${product.stock <= 0 ? 'disabled' : ''}>Add to cart</button>
+                 <label class="quantity-label">Quantity
+                   <input class="quantity-input" type="number" min="1" max="${Math.max(1, stock)}" value="1" aria-label="Quantity" ${stock <= 0 ? 'disabled' : ''} />
+                 </label>
+                 <button type="button" class="button" data-action="add-cart" ${stock <= 0 ? 'disabled' : ''}>Add to cart</button>
                  <button type="button" class="button secondary" data-action="wishlist">Wishlist</button>
-               </div>`
+               </div>
+               ${stock <= 0 ? '<p class="muted">This item is currently out of stock.</p>' : ''}`
             : `<div class="actions">
-                 <a class="button secondary" href="#/login?next=${encodeURIComponent(`/product/${productCode}`)}">Sign in to buy</a>
+                 <a class="button" href="#/login?next=${encodeURIComponent(`/product/${productCode}`)}">Sign in to buy</a>
                </div>`}
         </div>
       </div>
       <div class="related-products">
         <h2>Related products</h2>
-        <div class="related-content"><div class="state-message info">Loading related products…</div></div>
+        <div class="related-content"><div class="state-message info" role="status">Loading related products...</div></div>
       </div>
-    </section>
-  `;
+    `;
+    content.setAttribute('aria-busy', 'false');
 
-  setStatus(status, 'success', 'Product loaded.');
+    setStatus(status, 'success', 'Product loaded.');
 
   if (isAuthenticated()) {
     const cartButton = content.querySelector('[data-action="add-cart"]');
