@@ -24,18 +24,19 @@ const productCard = (product) => {
   const image = safeImageUrl((product.images || [])[0]);
   const stockClass = product.stock > 0 ? 'success' : 'error';
   const stockText = product.stock > 0 ? `${product.stock} in stock` : 'Out of stock';
+  const categoryName = product.categoryRef?.name || product.category || 'Uncategorized';
 
   return `
     <article class="product-card">
-      <a class="product-image-link" href="${href}">
+      <a class="product-image-link" href="${href}" aria-label="View ${escapeHtml(product.name)}">
         ${image
-          ? `<img class="product-image" src="${escapeHtml(image)}" alt="${escapeHtml(product.name)}" />`
-          : '<div class="product-image placeholder">No image</div>'}
+          ? `<img class="product-image" src="${escapeHtml(image)}" alt="${escapeHtml(product.name)}" loading="lazy" />`
+          : '<div class="product-image placeholder" aria-hidden="true">No image</div>'}
       </a>
       <div class="product-body">
-        <p class="product-code">${escapeHtml(product.categoryRef?.name || product.category || '')}</p>
+        <p class="product-code">${escapeHtml(categoryName)}</p>
         <h3><a href="${href}">${escapeHtml(product.name)}</a></h3>
-        <p class="muted product-description">${escapeHtml(product.description)}</p>
+        <p class="muted product-description">${escapeHtml(product.description || '')}</p>
         <div class="product-meta">
           <strong>${formatPrice(product.price)}</strong>
           <span class="pill ${stockClass}">${stockText}</span>
@@ -45,6 +46,22 @@ const productCard = (product) => {
     </article>
   `;
 };
+
+const skeletonCards = (count = 8) => `
+  <div class="product-grid" aria-hidden="true">
+    ${Array.from({ length: count }).map(() => `
+      <div class="product-card skeleton-card">
+        <div class="skeleton skeleton-image"></div>
+        <div class="product-body">
+          <div class="skeleton skeleton-line short"></div>
+          <div class="skeleton skeleton-line"></div>
+          <div class="skeleton skeleton-line"></div>
+          <div class="skeleton skeleton-line short"></div>
+        </div>
+      </div>
+    `).join('')}
+  </div>
+`;
 
 export async function renderProductsPage(root, { params, navigate }) {
   const state = { ...params };
