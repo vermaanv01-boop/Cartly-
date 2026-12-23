@@ -45,7 +45,10 @@ export function createHeader(root, { navigate }) {
       .filter((link) => !link.requiresAuth || session.isAuthenticated)
       .map((link) => {
         const active = activePath === link.path || (link.path !== '/' && activePath.startsWith(`${link.path}/`));
-        return `<a href="#${link.path}" class="nav-link${active ? ' active' : ''}">${link.label}</a>`;
+        const label = link.path === '/cart' && session.isAuthenticated && typeof cartCount === 'number'
+          ? `Cart (${cartCount})`
+          : link.label;
+        return `<a href="#${link.path}" class="nav-link${active ? ' active' : ''}">${escapeHtml(label)}</a>`;
       })
       .join('');
 
