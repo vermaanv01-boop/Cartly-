@@ -47,7 +47,7 @@ const addToCart = async (req, res, next) => {
 
         cart.totalAmount = recalcTotal(cart.items);
         await cart.save();
-        await cart.populate('items.product', 'product_code name price stock isActive category');
+        await cart.populate('items.product', 'product_code name price stock isActive category images');
 
         return res.status(200).json({ success: true, message: 'Product added to cart', cart });
     } catch (error) {
@@ -57,7 +57,7 @@ const addToCart = async (req, res, next) => {
 
 const viewCart = async (req, res, next) => {
     try {
-        let cart = await Cart.findOne({ user: getUserId(req) }).populate('items.product', 'product_code name price stock isActive category');
+        let cart = await Cart.findOne({ user: getUserId(req) }).populate('items.product', 'product_code name price stock isActive category images');
         if (!cart) {
             return res.status(200).json({ success: true, cart: { user: getUserId(req), items: [], totalAmount: 0 } });
         }
