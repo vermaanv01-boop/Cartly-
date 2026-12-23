@@ -1,7 +1,7 @@
 ﻿import { createPaymentPanel } from '../components/paymentPanel.js';
 import { cancelOrder, getOrder } from '../services/orders.js';
 import { getPaymentStatus } from '../services/payment.js';
-import { getToken } from '../session.js';
+import { getToken, getUser } from '../session.js';
 import { escapeHtml, formatDate, formatPrice, setStatus } from '../ui.js';
 
 const addressText = (address = {}) => [
@@ -78,9 +78,13 @@ export async function renderOrderPage(root, { params, navigate }) {
       if (seq !== loadSeq) return;
       const order = orderResult.order;
       const paymentStatus = paymentResult.paymentStatus || order.paymentStatus || 'Unpaid';
-      const canPay = ['Pending', 'Confirmed'].includes(order.status) && paymentStatus === 'Unpaid';
-      const canCancelUnpaid = ['Pending', 'Confirmed'].includes(order.status) && paymentStatus === 'Unpaid' && !order.cancellationRequested;
-      const canRequestPaidCancellation = ['Pending', 'Confirmed'].includes(order.status) && ['Paid', 'RefundRequired'].includes(paymentStatus) && !order.cancellationRequested;
+      const orderStatus = order.status || 'Pending';
+      const currentUser = getUser() || {};
+      const isAdmin = currentUser.role === 'admin';
+      const canPay = ['Pending', 'Confirmed'].includes(orderStatus) && paymentStatus === 'Unpaid';
+      const canCancelUnpaid = ['Pending', 'Confirmed'].includes(orderStatus) && paymentStatus === 'Unpaid' && !order.cancellationRequested;
+      const canAdminCancelPaid = isAdmin && ['Pending', 'Confirmed'].includes(orderStatus) && ['Paid', 'RefundRequired'].includes(paymentStatus) && !order.cancellationRequested;
+      const paidNeedsSupport = !isAdmin && ['Pending', 'Confirmed'].includes(orderStatus) && ['Paid', 'RefundRequired'].includes(paymentStatus) && !order.cancellationRequested;
       const latestPayment = Array.isArray(paymentResult.payments) ? paymentResult.payments[0] : null;
       const items = Array.isArray(order.items) ? order.items : [];
 
@@ -94,7 +98,7 @@ export async function renderOrderPage(root, { params, navigate }) {
             ${justCreated ? '<p class="state-message success">Order created successfully. It is not marked paid until payment is confirmed by the backend.</p>' : ''}
           </div>
           <div class="order-badges">
-            <span class="pill ${orderPillClass(order.status)}">Order: ${escapeHtml(order.status || 'Unknown')}</span>
+            <span class="pill ${orderPillClass(orderStatus)}">Order: ${escapeHtml(orderStatus)}</span>
             <span class="pill ${paymentPillClass(paymentStatus)}">Payment: ${escapeHtml(paymentStatus)}</span>
           </div>
         </div>
@@ -120,28 +124,28 @@ export async function renderOrderPage(root, { params, navigate }) {
             <p>${addressText(order.shippingAddress) || '<span class="muted">No shipping details available.</span>'}</p>
             ${order.cancellationRequested ? '<p class="state-message warning">Cancellation/refund requested. Final order and payment status depend on backend confirmation.</p>' : ''}
             ${order.cancellationReason ? `<p class="muted">Cancellation reason: ${escapeHtml(order.cancellationReason)}</p>` : ''}
-            ${order.status === 'Cancelled' ? '<p class="muted">This order is cancelled. Item and payment details remain available for your records.</p>' : ''}
+            ${orderStatus === 'Cancelled' ? '<p class="muted">This order is cancelled. Item and payment details remain available for your records.</p>' : ''}
           </section>
 
           <section>
             <h2>Payment & cancellation</h2>
+            <p class="muted">Server-reported order status: <strong>${escapeHtml(orderStatus)}</strong></p>
             <p class="muted">Server-reported payment status: <strong>${escapeHtml(paymentStatus)}</strong></p>
             <p class="muted">${escapeHtml(paymentMessage(order, paymentStatus))}</p>
             ${latestPayment ? `<p class="muted">Latest payment attempt: ${escapeHtml(latestPayment.status || 'unknown')}${latestPayment.refundStatus && latestPayment.refundStatus !== 'none' ? ` (refund: ${escapeHtml(latestPayment.refundStatus)})` : ''}${latestPayment.failureReason ? ` - ${escapeHtml(latestPayment.failureReason)}` : ''}${latestPayment.refundFailureReason ? ` - ${escapeHtml(latestPayment.refundFailureReason)}` : ''}</p>` : '<p class="muted">No payment attempts recorded.</p>'}
-            ${paymentStatus === 'RefundPending' || order.cancellationRequested ? '<p class="muted small-note">You can refresh this page or status later. The UI will only show Refunded after backend confirmation.</p>' : ''}
-            ${paymentStatus === 'RefundRequired' ? '<p class="muted small-note">RefundRequired means the payment needs reconciliation/refund handling. Do not submit repeated refund requests from this page.</p>' : ''}
+            ${(paymentStatus === 'RefundPending' || order.cancellationRequested) ? '<p class="muted small-note">You can refresh this page later. The UI will only show Refunded after backend confirmation.</p>' : ''}
+            ${paymentStatus === 'RefundRequired' ? '<p class="muted small-note">RefundRequired means refund handling is unresolved. Do not submit repeated refund requests from this page.</p>' : ''}
 
             ${canPay ? '<div id="order-payment-panel"></div>' : ''}
 
             ${canCancelUnpaid ? '<button type="button" class="button secondary" data-action="cancel-unpaid">Cancel order</button>' : ''}
-            ${canRequestPaidCancellation ? `
-              <div class="state-message warning">
-                Paid-order cancellation is handled by the backend refund workflow. Request only if you intend to cancel; status may move to RefundPending until confirmed.
-              </div>
-              <button type="button" class="button secondary" data-action="cancel-paid">Request cancellation & refund</button>
+            ${canAdminCancelPaid ? `
+              <div class="state-message warning">Admin action: this uses the backend cancellation/refund workflow. Refund completion depends on backend/provider confirmation.</div>
+              <button type="button" class="button secondary" data-action="cancel-paid">Cancel paid order (admin refund workflow)</button>
             ` : ''}
-            ${!canCancelUnpaid && !canRequestPaidCancellation && (paymentStatus === 'RefundPending' || order.cancellationRequested) ? '<p class="muted small-note">Cancellation/refund request already submitted. Please wait for backend confirmation.</p>' : ''}
-            ${!canCancelUnpaid && !canRequestPaidCancellation && ['Shipped', 'Delivered'].includes(order.status) ? '<p class="muted small-note">This order can no longer be cancelled from the app.</p>' : ''}
+            ${paidNeedsSupport ? '<p class="muted small-note">This paid order cannot be cancelled from the customer app. Contact support/admin for cancellation/refund assistance.</p>' : ''}
+            ${!canCancelUnpaid && !canAdminCancelPaid && (paymentStatus === 'RefundPending' || order.cancellationRequested) ? '<p class="muted small-note">Cancellation/refund request already submitted. Please wait for backend confirmation.</p>' : ''}
+            ${!canCancelUnpaid && ['Shipped', 'Delivered'].includes(orderStatus) ? '<p class="muted small-note">This order can no longer be cancelled from the app.</p>' : ''}
             ${paymentStatus === 'Refunded' ? '<p class="muted small-note">Refund confirmed. No further action is needed.</p>' : ''}
           </section>
         </div>
@@ -170,7 +174,9 @@ export async function renderOrderPage(root, { params, navigate }) {
             setStatus(status, 'success', result && result.message ? result.message : 'Cancellation request submitted.');
             await load({ silent: false });
           } catch (error) {
-            const message = error && error.status === 401 ? 'Your session expired. Please sign in again.' : (error && error.message ? error.message : 'Unable to cancel order');
+            const message = error && error.status === 401
+              ? 'Your session expired. Please sign in again.'
+              : (error && error.message ? error.message : 'Unable to cancel order');
             setStatus(status, 'error', message);
             if (error && error.status === 401) {
               navigate(`/login?next=${encodeURIComponent(`/order/${orderId}`)}`);
@@ -184,7 +190,7 @@ export async function renderOrderPage(root, { params, navigate }) {
       };
 
       bindCancel('[data-action="cancel-unpaid"]', 'Cancel this unpaid order?', 'Cancelled by customer', 'Cancelling...');
-      bindCancel('[data-action="cancel-paid"]', 'Request cancellation and refund for this paid order? Refund completion depends on backend confirmation.', 'Cancellation requested by customer', 'Requesting...');
+      bindCancel('[data-action="cancel-paid"]', 'Cancel this paid order and start the backend refund workflow? Refund completion depends on backend confirmation.', 'Cancelled by admin', 'Submitting...');
     } catch (error) {
       const message = error && error.status === 403
         ? 'You do not have access to this order.'
