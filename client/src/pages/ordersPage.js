@@ -1,4 +1,4 @@
-import { getOrders } from '../services/orders.js';
+﻿import { getOrders } from '../services/orders.js';
 import { escapeHtml, formatDate, formatPrice, setStatus } from '../ui.js';
 
 const orderStatuses = ['', 'Pending', 'Confirmed', 'Shipped', 'Delivered', 'Cancelled'];
@@ -16,7 +16,12 @@ export async function renderOrdersPage(root, { params, navigate }) {
   const state = { ...params };
   root.innerHTML = `
     <section class="card">
-      <h1>Orders</h1>
+      <div class="page-header">
+        <div>
+          <h1>Orders</h1>
+          <p class="muted">Track your orders, payment status, and details.</p>
+        </div>
+      </div>
       <form class="filter-form orders-filter" novalidate>
         <label>
           Order status
@@ -32,7 +37,7 @@ export async function renderOrdersPage(root, { params, navigate }) {
         </label>
         <div class="actions"><button type="submit" class="button">Apply</button></div>
       </form>
-      <div class="status-message info" role="status" aria-live="polite">Loading orders…</div>
+      <div class="status-message info" role="status" aria-live="polite">Loading orders...</div>
       <div class="orders-content"></div>
       <div class="pagination"></div>
     </section>
@@ -44,8 +49,8 @@ export async function renderOrdersPage(root, { params, navigate }) {
   const pagination = root.querySelector('.pagination');
 
   const load = async () => {
-    setStatus(status, 'info', 'Loading orders…');
-    content.innerHTML = '<div class="state-message info">Loading orders…</div>';
+    setStatus(status, 'info', 'Loading orders...');
+    content.innerHTML = '<div class="state-message info">Loading orders...</div>';
     pagination.innerHTML = '';
 
     try {
@@ -54,22 +59,31 @@ export async function renderOrdersPage(root, { params, navigate }) {
       const pageInfo = data.pagination || { page: 1, pages: 1, total: orders.length };
 
       if (!orders.length) {
-        content.innerHTML = '<div class="state-message info">No orders found.</div>';
+        content.innerHTML = `
+          <div class="state-message info">No orders found.</div>
+          <div class="actions"><a class="button" href="#/products">Start shopping</a></div>
+        `;
       } else {
         content.innerHTML = `
           <div class="order-list">
-            ${orders.map((order) => `
+            ${orders.map((order) => {
+              const items = Array.isArray(order.items) ? order.items : [];
+              const count = items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+              const summary = items.slice(0, 2).map((item) => `${item.name || 'Item'} x ${Number(item.quantity) || 0}`).join(', ');
+              return `
               <article class="order-row">
                 <div>
                   <h3><a href="#/order/${encodeURIComponent(order._id)}">Order ${escapeHtml(order._id)}</a></h3>
                   <p class="muted">Placed ${formatDate(order.placedAt || order.createdAt)}</p>
+                  <p class="muted small-note">${count} item${count === 1 ? '' : 's'}${summary ? `: ${escapeHtml(summary)}${items.length > 2 ? '...' : ''}` : ''}</p>
                 </div>
                 <span class="pill ${order.status === 'Cancelled' ? 'error' : 'success'}">${escapeHtml(order.status)}</span>
-                <span class="pill ${order.paymentStatus === 'Paid' ? 'success' : 'info'}">${escapeHtml(order.paymentStatus)}</span>
+                <span class="pill ${order.paymentStatus === 'Paid' ? 'success' : order.paymentStatus === 'Unpaid' ? 'warning' : 'error'}">Payment: ${escapeHtml(order.paymentStatus)}</span>
                 <strong>${formatPrice(order.totalAmount)}</strong>
-                <a class="button small" href="#/order/${encodeURIComponent(order._id)}">View</a>
+                <a class="button small" href="#/order/${encodeURIComponent(order._id)}">View details</a>
               </article>
-            `).join('')}
+            `;
+            }).join('')}
           </div>
         `;
       }
@@ -84,7 +98,7 @@ export async function renderOrdersPage(root, { params, navigate }) {
       `;
       state.page = String(pageInfo.page);
     } catch (error) {
-      content.innerHTML = '';
+      content.innerHTML = '<div class="state-message error" role="alert">Unable to load orders.</div>';
       setStatus(status, 'error', error && error.message ? error.message : 'Unable to load orders');
     }
   };
