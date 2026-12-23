@@ -29,6 +29,12 @@ const matchPath = (routePath, path) => {
   return params;
 };
 
+const safeNextPath = (value, fallback = '/') => {
+  const next = String(value || '').trim();
+  if (!next.startsWith('/') || next.startsWith('//')) return fallback;
+  return next;
+};
+
 export function createRouter({ outlet, routes, fallback, afterRender }) {
   let rendering = false;
   let queued = false;
@@ -54,7 +60,13 @@ export function createRouter({ outlet, routes, fallback, afterRender }) {
       return;
     }
 
-    outlet.innerHTML = '<div class="state-message info" role="status">Loading…</div>';
+    if (route && route.guestOnly && isAuthenticated()) {
+      rendering = false;
+      navigate(safeNextPath(params.next, '/'), { replace: true });
+      return;
+    }
+
+    outlet.innerHTML = '<div class="state-message info" role="status" aria-live="polite">Loading...</div>';
 
     try {
       if (route) await route.render(outlet, { ...location, params });
@@ -62,7 +74,7 @@ export function createRouter({ outlet, routes, fallback, afterRender }) {
       else outlet.innerHTML = '<section class="card"><h1>Page not found</h1></section>';
       if (afterRender) afterRender(location);
     } catch (error) {
-      outlet.innerHTML = `<section class="card"><h1>Unable to load page</h1><p class="state-message error">${escapeHtml(error && error.message ? error.message : error)}</p></section>`;
+      outlet.innerHTML = `<section class="card"><h1>Unable to load page</h1><p class="state-message error" role="alert">${escapeHtml(error && error.message ? error.message : error)}</p></section>`;
     } finally {
       rendering = false;
       if (queued) {
