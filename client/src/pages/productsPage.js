@@ -169,6 +169,17 @@ export async function renderProductsPage(root, { params, navigate }) {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(form).entries());
+    const min = values.minPrice === '' ? null : Number(values.minPrice);
+    const max = values.maxPrice === '' ? null : Number(values.maxPrice);
+    if ((min !== null && (Number.isNaN(min) || min < 0)) || (max !== null && (Number.isNaN(max) || max < 0))) {
+      setStatus(status, 'error', 'Price filters must be valid non-negative numbers.');
+      return;
+    }
+    if (min !== null && max !== null && min > max) {
+      setStatus(status, 'error', 'Min price cannot be greater than max price.');
+      return;
+    }
+    ['search', 'category', 'sort', 'minPrice', 'maxPrice', 'inStock', 'page'].forEach((key) => delete state[key]);
     Object.assign(state, values);
     state.page = '1';
     goWithState();
