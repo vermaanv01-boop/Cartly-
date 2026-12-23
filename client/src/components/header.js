@@ -54,14 +54,22 @@ export function createHeader(root, { navigate }) {
 
     try {
       await logoutUser();
-      message = 'Signed out.';
-    } catch (error) {
-      message = error && error.message ? error.message : 'Unable to sign out';
-    } finally {
       clearSession();
       busy = false;
+      message = 'Signed out.';
       render();
       navigate('/');
+    } catch (error) {
+      busy = false;
+      if (error && error.status === 401) {
+        clearSession();
+        message = 'Signed out.';
+        render();
+        navigate('/login');
+        return;
+      }
+      message = error && error.message ? error.message : 'Unable to sign out';
+      render();
     }
   };
 
