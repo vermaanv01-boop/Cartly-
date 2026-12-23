@@ -482,3 +482,51 @@ a {
     flex-wrap: wrap;
   }
 }
+
+.profile-card {
+  max-width: 720px;
+}
+
+.profile-grid {
+  margin: 16px 0 0;
+  display: grid;
+  gap: 10px;
+}
+
+.profile-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 220px) 1fr;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.profile-row dt {
+  font-weight: bold;
+}
+
+.profile-row dd {
+  margin: 0;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.nav-link:focus-visible,
+.link-button:focus-visible,
+.button:focus-visible,
+.pay-button:focus-visible,
+.auth-form input:focus-visible,
+.payment-form input:focus-visible,
+.filter-form input:focus-visible,
+.filter-form select:focus-visible,
+.quantity-label input:focus-visible {
+  outline: 2px solid #99f6e4;
+  outline-offset: 2px;
+}
+
+@media (max-width: 720px) {
+  .profile-row {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+}
