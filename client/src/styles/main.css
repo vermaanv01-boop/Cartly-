@@ -654,3 +654,4 @@ a {
 .hidden { display: none !important; }
 .payment-form .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .payment-form .actions .button { width: auto; }
+.warning-text { color: #9a3412; }
