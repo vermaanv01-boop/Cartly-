@@ -69,7 +69,7 @@ const loginFields = `
 
 export function renderAuthPage(root, { mode, params, navigate }) {
   const isRegister = mode === 'register';
-  const next = params.next || '/';
+  const next = safeNextPath(params.next, '/');
 
   root.innerHTML = `
     <section class="card auth-card">
@@ -82,8 +82,8 @@ export function renderAuthPage(root, { mode, params, navigate }) {
       <div class="status-message info" role="status" aria-live="polite">${isRegister ? 'Complete the form to register.' : 'Enter your credentials to continue.'}</div>
       <p class="auth-switch">
         ${isRegister
-          ? 'Already registered? <a href="#/login">Sign in</a>'
-          : 'New to Cartly? <a href="#/register">Create an account</a>'}
+          ? `Already registered? <a href="#/login?next=${encodeURIComponent(next)}">Sign in</a>`
+          : `New to Cartly? <a href="#/register?next=${encodeURIComponent(next)}">Create an account</a>`}
       </p>
     </section>
   `;
