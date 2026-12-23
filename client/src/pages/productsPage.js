@@ -121,25 +121,26 @@ export async function renderProductsPage(root, { params, navigate }) {
 
   try {
     const { categories } = await getCategories();
-    categorySelect.insertAdjacentHTML('beforeend', categories.map((category) => (
+    const active = (Array.isArray(categories) ? categories : []).filter((category) => category && category.isActive !== false);
+    categorySelect.insertAdjacentHTML('beforeend', active.map((category) => (
       `<option value="${escapeHtml(category._id)}"${state.category === category._id ? ' selected' : ''}>${escapeHtml(category.name)}</option>`
     )).join(''));
   } catch (_) {
-    setStatus(status, 'info', 'Category filter unavailable; loading products…');
+    setStatus(status, 'info', 'Category filter unavailable; loading products...');
   }
 
   const load = async () => {
-    setStatus(status, 'info', 'Loading products…');
-    results.innerHTML = '<div class="state-message info">Loading products…</div>';
+    setStatus(status, 'info', 'Loading products...');
+    results.innerHTML = skeletonCards();
     pagination.innerHTML = '';
 
     try {
       const data = await getProducts(state);
       const products = Array.isArray(data.products) ? data.products : [];
-      const pageInfo = data.pagination || { page: 1, pages: 1, total: products.length };
+      const pageInfo = data.pagination || { page: 1, pages: 1, total: products.length, limit: products.length || 20 };
 
       if (!products.length) {
-        results.innerHTML = '<div class="state-message info">No products match these filters.</div>';
+        results.innerHTML = '<div class="state-message info" role="status">No products match these filters. Try clearing filters or a different search.</div>';
       } else {
         results.innerHTML = `<div class="product-grid">${products.map(productCard).join('')}</div>`;
       }
@@ -154,9 +155,9 @@ export async function renderProductsPage(root, { params, navigate }) {
       `;
       state.page = String(pageInfo.page);
     } catch (error) {
-      results.innerHTML = '';
+      results.innerHTML = `<div class="state-message error" role="alert">${escapeHtml(error && error.message ? error.message : 'Unable to load products')}</div>`;
       pagination.innerHTML = '';
-      setStatus(status, 'error', error && error.message ? error.message : 'Unable to load products');
+      setStatus(status, 'error', 'Could not load products.');
     }
   };
 
