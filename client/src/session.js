@@ -91,7 +91,12 @@ export function getUser() {
 }
 
 export function isAuthenticated() {
-  return Boolean(token);
+  return Boolean(token) && !isTokenExpired(token);
+}
+
+export function getTokenExpiry() {
+  const payload = decodePayload(token);
+  return payload && payload.exp ? payload.exp * 1000 : null;
 }
 
 export function setSession(nextToken, nextUser = null) {
