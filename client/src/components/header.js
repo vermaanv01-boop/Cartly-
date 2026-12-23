@@ -1,4 +1,5 @@
 import { logoutUser } from '../services/auth.js';
+import { getCart } from '../services/cart.js';
 import { clearSession, getSession, subscribe } from '../session.js';
 import { escapeHtml } from '../ui.js';
 
@@ -14,6 +15,28 @@ const links = [
 export function createHeader(root, { navigate }) {
   let busy = false;
   let message = '';
+  let cartCount = null;
+  let cartRequest = 0;
+
+  const refreshCartCount = async () => {
+    const session = getSession();
+    const requestId = ++cartRequest;
+    if (!session.isAuthenticated) {
+      cartCount = null;
+      render();
+      return;
+    }
+    try {
+      const result = await getCart();
+      if (requestId !== cartRequest) return;
+      const items = Array.isArray(result.cart?.items) ? result.cart.items : [];
+      cartCount = items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+    } catch (_) {
+      if (requestId !== cartRequest) return;
+      cartCount = null;
+    }
+    render();
+  };
 
   const render = () => {
     const session = getSession();
