@@ -69,7 +69,12 @@ export async function renderProductsPage(root, { params, navigate }) {
 
   root.innerHTML = `
     <section class="card">
-      <h1>Products</h1>
+      <div class="page-header">
+        <div>
+          <h1>Products</h1>
+          <p class="muted">Browse the Cartly catalogue.</p>
+        </div>
+      </div>
       <form class="filter-form" novalidate>
         <label>
           Search
@@ -102,7 +107,7 @@ export async function renderProductsPage(root, { params, navigate }) {
           <button type="button" class="button secondary" data-action="clear">Clear</button>
         </div>
       </form>
-      <div class="status-message info" role="status" aria-live="polite">Loading catalog…</div>
+      <div class="status-message info" role="status" aria-live="polite">Loading catalog...</div>
       <div class="product-results"></div>
       <div class="pagination"></div>
     </section>
