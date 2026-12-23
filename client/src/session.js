@@ -75,10 +75,14 @@ const notify = () => {
 };
 
 export function getSession() {
-  return { token, user, isAuthenticated: Boolean(token) };
+  return { token, user, isAuthenticated: Boolean(token) && !isTokenExpired(token) };
 }
 
 export function getToken() {
+  if (token && isTokenExpired(token)) {
+    clearSession();
+    return '';
+  }
   return token;
 }
 
