@@ -98,7 +98,7 @@ export function renderAuthPage(root, { mode, params, navigate }) {
     form.querySelectorAll('input, button').forEach((field) => {
       field.disabled = value;
     });
-    button.textContent = value ? 'Please wait…' : (isRegister ? 'Create account' : 'Sign in');
+    button.textContent = value ? 'Please wait...' : (isRegister ? 'Create account' : 'Sign in');
   };
 
   form.addEventListener('submit', async (event) => {
@@ -113,29 +113,28 @@ export function renderAuthPage(root, { mode, params, navigate }) {
     }
 
     setBusy(true);
-    setStatus(status, 'info', isRegister ? 'Creating account…' : 'Signing in…');
+    setStatus(status, 'info', isRegister ? 'Creating account...' : 'Signing in...');
 
     try {
       if (isRegister) {
         const payload = {
-          full_name: values.full_name,
-          email: values.email,
-          mobile_no: values.mobile_no,
+          full_name: values.full_name.trim(),
+          email: values.email.trim(),
+          mobile_no: values.mobile_no.trim(),
           password: values.password
         };
         if (values.aadhar_number) payload.aadhar_number = Number(values.aadhar_number);
 
         await registerUser(payload);
-        setStatus(status, 'success', 'Account created. Signing you in…');
+        setStatus(status, 'success', 'Account created. Signing you in...');
       }
 
-      const result = await loginUser({ email: values.email, password: values.password });
+      const result = await loginUser({ email: values.email.trim(), password: values.password });
       setSession(result.token, result.user);
       setStatus(status, 'success', isRegister ? 'Account created and signed in.' : 'Signed in successfully.');
-      setTimeout(() => navigate(next), 350);
+      setTimeout(() => navigate(next), 250);
     } catch (error) {
       setStatus(status, 'error', error && error.message ? error.message : 'Unable to continue');
-    } finally {
       setBusy(false);
     }
   });
