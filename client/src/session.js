@@ -102,6 +102,10 @@ export function getTokenExpiry() {
 export function setSession(nextToken, nextUser = null) {
   token = String(nextToken || '');
   user = nextUser || null;
+  if (token && isTokenExpired(token)) {
+    token = '';
+    user = null;
+  }
   persist();
   notify();
 }
