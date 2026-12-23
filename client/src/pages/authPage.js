@@ -5,6 +5,12 @@ import { getFormValues, setStatus } from '../ui.js';
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const mobilePattern = /^[0-9]{10,15}$/;
 
+const safeNextPath = (value, fallback = '/') => {
+  const next = String(value || '').trim();
+  if (!next.startsWith('/') || next.startsWith('//')) return fallback;
+  return next;
+};
+
 const validateLogin = (values) => {
   if (!emailPattern.test(values.email || '')) return 'Enter a valid email address';
   if (!values.password) return 'Enter your password';
@@ -12,12 +18,13 @@ const validateLogin = (values) => {
 };
 
 const validateRegister = (values) => {
-  if (!values.full_name || values.full_name.length > 100) return 'Enter a name up to 100 characters';
+  if (!values.full_name || values.full_name.trim().length < 2 || values.full_name.trim().length > 100) return 'Enter a full name (2-100 characters)';
   if (!emailPattern.test(values.email || '')) return 'Enter a valid email address';
   if (!mobilePattern.test(values.mobile_no || '')) return 'Mobile number must be 10-15 digits';
   if (!values.password || values.password.length < 8 || !/[A-Za-z]/.test(values.password) || !/[0-9]/.test(values.password)) {
     return 'Password must be at least 8 characters with a letter and a number';
   }
+  if (values.password !== values.confirm_password) return 'Passwords do not match';
   if (values.aadhar_number && !/^[0-9]{12}$/.test(values.aadhar_number)) return 'Aadhar number must be 12 digits';
   return '';
 };
@@ -38,6 +45,10 @@ const registerFields = `
   <label>
     Password
     <input name="password" type="password" autocomplete="new-password" minlength="8" required />
+  </label>
+  <label>
+    Confirm password
+    <input name="confirm_password" type="password" autocomplete="new-password" minlength="8" required />
   </label>
   <label>
     Aadhar number <span class="muted">(optional)</span>
