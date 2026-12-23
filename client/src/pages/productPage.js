@@ -120,7 +120,7 @@ export async function renderProductPage(root, { params }) {
     const cartButton = content.querySelector('[data-action="add-cart"]');
     const wishlistButton = content.querySelector('[data-action="wishlist"]');
     const quantityInput = content.querySelector('.quantity-input');
-    const canBuy = Number(product.stock) > 0;
+    const canBuy = stock > 0;
     const idOf = (entry) => (typeof entry === 'string' ? entry : entry && entry._id);
     let inWishlist = false;
     let wishlistProductId = '';
@@ -136,7 +136,7 @@ export async function renderProductPage(root, { params }) {
         if (field) field.disabled = value || (field === cartButton && !canBuy);
       });
       if (cartButton) cartButton.textContent = value && busyLabel ? busyLabel : 'Add to cart';
-      if (wishlistButton && value && busyLabel) wishlistButton.textContent = 'Working…';
+      if (wishlistButton && value && busyLabel) wishlistButton.textContent = 'Working...';
       if (wishlistButton && !value) updateWishlistButton();
     };
 
@@ -158,13 +158,13 @@ export async function renderProductPage(root, { params }) {
           setStatus(status, 'error', 'Quantity must be between 1 and 1000');
           return;
         }
-        if (quantity > Number(product.stock)) {
-          setStatus(status, 'error', `Only ${product.stock} available`);
+        if (quantity > stock) {
+          setStatus(status, 'error', `Only ${stock} available`);
           return;
         }
 
-        setActionBusy(true, 'Adding…');
-        setStatus(status, 'info', 'Adding to cart…');
+        setActionBusy(true, 'Adding...');
+        setStatus(status, 'info', 'Adding to cart...');
         try {
           await addToCart(product.product_code, quantity);
           setStatus(status, 'success', 'Added to cart.');
@@ -179,8 +179,8 @@ export async function renderProductPage(root, { params }) {
     if (wishlistButton) {
       wishlistButton.addEventListener('click', async () => {
         if (actionBusy) return;
-        setActionBusy(true, 'Saving…');
-        setStatus(status, 'info', inWishlist ? 'Removing from wishlist…' : 'Adding to wishlist…');
+        setActionBusy(true, 'Saving...');
+        setStatus(status, 'info', inWishlist ? 'Removing from wishlist...' : 'Adding to wishlist...');
 
         try {
           if (inWishlist) {
