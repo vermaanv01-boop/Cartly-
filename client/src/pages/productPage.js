@@ -167,6 +167,7 @@ export async function renderProductPage(root, { params }) {
         setStatus(status, 'info', 'Adding to cart...');
         try {
           await addToCart(product.product_code, quantity);
+          if (globalThis.window) globalThis.window.dispatchEvent(new CustomEvent('cartly:cart-changed'));
           setStatus(status, 'success', 'Added to cart.');
         } catch (error) {
           setStatus(status, 'error', error && error.message ? error.message : 'Unable to add to cart');
