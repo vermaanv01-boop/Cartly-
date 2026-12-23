@@ -11,7 +11,11 @@ export class ApiError extends Error {
   }
 }
 
-const errorMessage = (data) => {
+const errorMessage = (data, status) => {
+  if (status === 401 && data && /expired/i.test(String(data.message || ''))) {
+    return 'Your session has expired. Please sign in again.';
+  }
+  if (status === 401) return 'Your session is no longer valid. Please sign in again.';
   if (data && Array.isArray(data.errors) && data.errors.length) {
     const field = data.errors[0].field;
     return data.errors[0].message || (field ? `Invalid ${field}` : 'Validation failed');
@@ -29,12 +33,17 @@ export async function apiRequest(path, options = {}) {
     if (token) headers.Authorization = `Bearer ${token}`;
   }
 
-  const response = await fetch(`${API_BASE_URL}${suffix}`, { ...fetchOptions, headers });
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}${suffix}`, { ...fetchOptions, headers });
+  } catch (_) {
+    throw new ApiError('Unable to reach the server. Please try again.');
+  }
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
     if (response.status === 401 && clearUnauthorized) clearSession();
-    throw new ApiError(errorMessage(data), {
+    throw new ApiError(errorMessage(data, response.status), {
       status: response.status,
       data,
       errors: Array.isArray(data.errors) ? data.errors : []
