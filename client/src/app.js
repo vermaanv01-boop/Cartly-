@@ -31,9 +31,12 @@ const hydrateSession = async () => {
   if (!getToken()) return;
   try {
     const result = await getCurrentUser();
-    setUser(result.user);
+    if (result && result.user) setUser(result.user);
   } catch (error) {
-    if (error && error.status === 401) clearSession();
+    if (error && error.status === 401) {
+      clearSession();
+      if (router) router.render();
+    }
   }
 };
 
