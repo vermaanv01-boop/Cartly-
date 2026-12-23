@@ -112,13 +112,19 @@ export async function renderCartPage(root, { navigate } = {}) {
     });
   };
 
-  try {
+  const load = async () => {
     const result = await getCart();
-    cart = result.cart || cart;
+    cart = result.cart || { items: [], totalAmount: 0 };
     render();
+    notifyCartChanged();
+    return cart;
+  };
+
+  try {
+    await load();
     setStatus(status, 'success', cart.items.length ? 'Cart loaded.' : 'Your cart is empty.');
   } catch (error) {
-    content.innerHTML = '<div class="state-message error">Unable to load cart.</div>';
+    content.innerHTML = '<div class="state-message error" role="alert">Unable to load cart.</div>';
     setStatus(status, 'error', errorText(error));
     return;
   }
@@ -128,11 +134,14 @@ export async function renderCartPage(root, { navigate } = {}) {
     if (!button || busy) return;
 
     const action = button.dataset.action;
+    if (action === 'checkout') {
+      if (navigate) navigate('/checkout');
+      return;
+    }
     if (action === 'clear' && !globalThis.confirm('Clear all items from your cart?')) return;
 
     setBusy(true);
     try {
-      let result;
       if (action === 'update') {
         const input = Array.from(content.querySelectorAll('[data-quantity]'))
           .find((field) => field.dataset.quantity === button.dataset.code);
@@ -140,20 +149,23 @@ export async function renderCartPage(root, { navigate } = {}) {
         if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000) {
           throw new Error('Quantity must be between 1 and 1000');
         }
-        result = await updateCartItem(button.dataset.code, quantity);
+        await updateCartItem(button.dataset.code, quantity);
       } else if (action === 'remove') {
-        result = await removeCartItem(button.dataset.code);
+        await removeCartItem(button.dataset.code);
       } else if (action === 'clear') {
-        result = await clearCart();
+        await clearCart();
+      } else {
+        setBusy(false);
+        return;
       }
 
-      cart = result.cart || cart;
-      render();
+      await load();
       setStatus(status, 'success', action === 'clear' ? 'Cart cleared.' : 'Cart updated.');
     } catch (error) {
       setStatus(status, 'error', errorText(error));
+      try { await load(); } catch (_) { /* keep current message */ }
     } finally {
-      setBusy(false);
+      if (content.isConnected) setBusy(false);
     }
   });
 }
