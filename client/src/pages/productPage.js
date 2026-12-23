@@ -207,16 +207,35 @@ export async function renderProductPage(root, { params }) {
     }
   }
 
+  const mainImageEl = content.querySelector('.product-detail-image');
+  content.querySelectorAll('[data-image]').forEach((button) => {
+    button.addEventListener('click', () => {
+      if (!mainImageEl) return;
+      const next = button.getAttribute('data-image');
+      if (!next) return;
+      mainImageEl.setAttribute('src', next);
+      content.querySelectorAll('[data-image]').forEach((el) => el.classList.remove('active'));
+      button.classList.add('active');
+    });
+  });
+
   const relatedRoot = content.querySelector('.related-content');
   try {
     const { products } = await getRelatedProducts(productCode);
-    relatedRoot.innerHTML = products.length
-      ? `<div class="product-grid">${products.map(relatedCard).join('')}</div>`
+    const list = (Array.isArray(products) ? products : []).filter((p) => p && p.product_code && p.product_code !== productCode);
+    relatedRoot.innerHTML = list.length
+      ? `<div class="product-grid">${list.map(relatedCard).join('')}</div>`
       : '<div class="state-message info">No related products available.</div>';
   } catch (error) {
-    relatedRoot.innerHTML = `<div class="state-message error">${escapeHtml(error && error.message ? error.message : 'Unable to load related products')}</div>`;
+    relatedRoot.innerHTML = `<div class="state-message error" role="alert">${escapeHtml(error && error.message ? error.message : 'Unable to load related products')}</div>`;
   }
   } catch (error) {
-    setStatus(status, 'error', error && error.message ? error.message : 'Unable to load product');
+    const message = error && error.status === 404 ? 'Product not found or unavailable.' : (error && error.message ? error.message : 'Unable to load product');
+    content.innerHTML = `
+      <div class="state-message error" role="alert">${escapeHtml(message)}</div>
+      <div class="actions"><a class="button secondary" href="#/products">Back to products</a></div>
+    `;
+    content.setAttribute('aria-busy', 'false');
+    setStatus(status, 'error', message);
   }
 }
