@@ -19,6 +19,7 @@ export function createHeader(root, { navigate }) {
     const session = getSession();
     const activePath = String(globalThis.location?.hash || '#/').replace(/^#/, '').split('?')[0];
     const nav = links
+      .filter((link) => !link.requiresAuth || session.isAuthenticated)
       .map((link) => {
         const active = activePath === link.path || (link.path !== '/' && activePath.startsWith(`${link.path}/`));
         return `<a href="#${link.path}" class="nav-link${active ? ' active' : ''}">${link.label}</a>`;
@@ -31,13 +32,13 @@ export function createHeader(root, { navigate }) {
         <nav class="nav" aria-label="Primary">${nav}</nav>
         <div class="account-area">
           ${session.isAuthenticated
-            ? `<span class="account-name">${escapeHtml(session.user?.full_name || 'Account')}</span>
-               <button type="button" class="link-button" data-action="logout" ${busy ? 'disabled' : ''}>${busy ? 'Signing out…' : 'Sign out'}</button>`
+            ? `<span class="account-name">Signed in as ${escapeHtml(session.user?.full_name || session.user?.email || 'Account')}</span>
+               <button type="button" class="link-button" data-action="logout" ${busy ? 'disabled' : ''}>${busy ? 'Signing out...' : 'Sign out'}</button>`
             : `<a class="nav-link" href="#/login">Sign in</a>
                <a class="button small" href="#/register">Create account</a>`}
         </div>
       </div>
-      ${message ? `<div class="header-message" role="status">${escapeHtml(message)}</div>` : ''}
+      ${message ? `<div class="header-message" role="status" aria-live="polite">${escapeHtml(message)}</div>` : ''}
     `;
 
     const logout = root.querySelector('[data-action="logout"]');
