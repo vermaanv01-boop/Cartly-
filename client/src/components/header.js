@@ -99,9 +99,16 @@ export function createHeader(root, { navigate }) {
     }
   };
 
-  subscribe(render);
-  if (globalThis.window) globalThis.window.addEventListener('hashchange', render);
+  subscribe(() => {
+    render();
+    refreshCartCount();
+  });
+  if (globalThis.window) {
+    globalThis.window.addEventListener('hashchange', render);
+    globalThis.window.addEventListener('cartly:cart-changed', refreshCartCount);
+  }
   render();
+  refreshCartCount();
 
   return { render };
 }
