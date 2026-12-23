@@ -82,7 +82,7 @@ const viewCart = async (req, res, next) => {
             cart.items = validItems;
             cart.totalAmount = recalcTotal(cart.items);
             await cart.save();
-            cart = await Cart.findOne({ user: getUserId(req) }).populate('items.product', 'product_code name price stock isActive category');
+            cart = await Cart.findOne({ user: getUserId(req) }).populate('items.product', 'product_code name price stock isActive category images');
         } else {
             // ensure total is consistent with DB prices
             const computed = recalcTotal(cart.items.map((i) => ({ price: i.product.price, quantity: i.quantity })));
