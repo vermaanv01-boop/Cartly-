@@ -3,6 +3,7 @@ import { getCurrentUser } from './services/auth.js';
 import { clearSession, getToken, setUser } from './session.js';
 import { renderAuthPage } from './pages/authPage.js';
 import { renderCartPage } from './pages/cartPage.js';
+import { renderCheckoutPage } from './pages/checkoutPage.js';
 import { renderHomePage } from './pages/homePage.js';
 import { renderNotFoundPage } from './pages/notFoundPage.js';
 import { renderPaymentPage } from './pages/paymentPage.js';
@@ -23,6 +24,7 @@ const routes = [
   { path: '/product/:product_code', render: (root, location) => renderProductPage(root, { ...location, navigate }) },
   { path: '/profile', requiresAuth: true, render: (root, location) => renderProfilePage(root, { ...location, navigate }) },
   { path: '/cart', requiresAuth: true, render: (root, location) => renderCartPage(root, { ...location, navigate }) },
+  { path: '/checkout', requiresAuth: true, render: (root, location) => renderCheckoutPage(root, { ...location, navigate }) },
   { path: '/wishlist', requiresAuth: true, render: (root, location) => renderWishlistPage(root, { ...location, navigate }) },
   { path: '/pay', requiresAuth: true, render: (root, location) => renderPaymentPage(root, { ...location, navigate }) }
 ];
