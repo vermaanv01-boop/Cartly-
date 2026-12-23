@@ -29,8 +29,32 @@ const readUser = () => {
   }
 };
 
+const decodePayload = (jwtToken) => {
+  const part = String(jwtToken || '').split('.')[1];
+  if (!part) return null;
+  try {
+    const normalized = part.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+    const json = atob(padded);
+    return JSON.parse(json);
+  } catch (_) {
+    return null;
+  }
+};
+
+const isTokenExpired = (jwtToken) => {
+  const payload = decodePayload(jwtToken);
+  const exp = payload && Number(payload.exp);
+  if (!exp) return false;
+  return Date.now() >= exp * 1000;
+};
+
 let token = readToken();
 let user = readUser();
+if (token && isTokenExpired(token)) {
+  token = '';
+  user = null;
+}
 
 const persist = () => {
   const store = storage();
