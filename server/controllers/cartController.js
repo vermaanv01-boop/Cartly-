@@ -148,7 +148,7 @@ const deleteCart = async (req, res, next) => {
         cart.items.splice(itemIndex, 1);
         cart.totalAmount = recalcTotal(cart.items);
         await cart.save();
-        await cart.populate('items.product', 'product_code name price stock isActive category');
+        await cart.populate('items.product', 'product_code name price stock isActive category images');
 
         return res.status(200).json({ success: true, message: 'Item removed from cart', cart });
     } catch (error) {
