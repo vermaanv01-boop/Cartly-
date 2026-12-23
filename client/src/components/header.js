@@ -8,6 +8,7 @@ const links = [
   { path: '/products', label: 'Products' },
   { path: '/cart', label: 'Cart' },
   { path: '/wishlist', label: 'Wishlist' },
+  { path: '/orders', label: 'Orders', requiresAuth: true },
   { path: '/pay', label: 'Pay' },
   { path: '/profile', label: 'Profile', requiresAuth: true }
 ];

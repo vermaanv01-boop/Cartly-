@@ -27,6 +27,8 @@ const routes = [
   { path: '/profile', requiresAuth: true, render: (root, location) => renderProfilePage(root, { ...location, navigate }) },
   { path: '/cart', requiresAuth: true, render: (root, location) => renderCartPage(root, { ...location, navigate }) },
   { path: '/checkout', requiresAuth: true, render: (root, location) => renderCheckoutPage(root, { ...location, navigate }) },
+  { path: '/orders', requiresAuth: true, render: (root, location) => renderOrdersPage(root, { ...location, navigate }) },
+  { path: '/order/:id', requiresAuth: true, render: (root, location) => renderOrderPage(root, { ...location, navigate }) },
   { path: '/wishlist', requiresAuth: true, render: (root, location) => renderWishlistPage(root, { ...location, navigate }) },
   { path: '/pay', requiresAuth: true, render: (root, location) => renderPaymentPage(root, { ...location, navigate }) }
 ];
